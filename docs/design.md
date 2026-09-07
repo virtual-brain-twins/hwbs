@@ -1,0 +1,656 @@
+# hwbs — technical design
+
+The model being simulated is defined in `modeling.md`; this document covers how it is
+implemented. Notation follows `modeling.md` throughout.
+
+---
+
+## 1. Scope and principles
+
+1. **JAX-first.** One simulation is one traced, `jit`-compiled function: static shapes, no
+   Python control flow over traced values, no mutation inside the loop, explicit PRNG keys.
+   Most of what follows is a consequence.
+2. **Three layers** (§2): a mutable, validating specification API; a frozen compiled plan;
+   a pure runtime. The user writes the first, the runtime executes the third.
+3. **A model is a description.** It knows `$f$`/`$F$`, `$g$`, its port names and its parameter
+   names. It does not know `$\Delta$` (unless intrinsic), the integration method, the node
+   count, connectivity, noise or monitors — those belong to the subnetwork.
+4. **One connection concept.** Intra-subnetwork coupling is the case `source is target`.
+5. **Named structure, indexed sequences.** Ports, parameters and subnetworks are addressed by
+   name; monitors are an ordered list addressed by index.
+6. **Array layout is `(time, nodes, features)`.** An array carrying a subset of those axes
+   keeps their relative order and drops the rest: a state slice is `(n_nodes, d_s)`, an
+   observable slice `(n_nodes, d_o)`, an input buffer `(n_nodes, d_I)`, a history buffer
+   `(horizon, n_nodes, d_o)`, a monitor output `(n_samples, n_nodes, n_channels)`. Model
+   functions are written for one node and so see the feature axis alone. Connectivity matrices
+   sit outside the rule: `$W^c$` and `$D^c$` are `(n_tgt, n_src)` — two node axes, indexed
+   `[to, from]`, no feature axis.
+
+Out of scope for v1: adaptive time stepping, spiking or event-driven models, sparse
+connectivity kernels, external stimuli, plotting, multi-device sharding.
+
+### Vocabulary
+
+| `modeling.md` | code |
+| --- | --- |
+| `$f$` / `$F$` | `Model.dfun` / `Model.step` |
+| `$g$` | `Model.observe` |
+| `$x_i$` | subnetwork state, `(n_nodes, d_s)` |
+| `$y_j$` | observables, `(n_nodes, d_o)` |
+| `$\theta_i$` | `Subnetwork(parameters={...})` |
+| `$\psi$`, `$\phi$` | trained weights, held by the `Model` |
+| `$I_{i,m}$` | input buffer, `(n_nodes, d_I)` |
+| `$W^c$`, `$D^c$` | `Connection.weights`, `.delays` (or `lengths` + `velocity`) |
+| `$\pi^c_{src}$` | `source=` + `reduce_ports=` |
+| `$\pi^c_{tgt}$` | `ref_port=` |
+| `$h^c_{pre}$` | `Coupling.pre` |
+| `$h^m_{post}$` | `Subnetwork.set_post(port, ...)` |
+| `$\Sigma_i$` | `Subnetwork.set_state_noise(port, sigma=)` |
+| `$\sigma^{in}_{i,m}$` | `Subnetwork.set_input_noise(port, sigma=)` |
+| `$\Delta$` | `Subnetwork(dt=)`, or `Model.dt` if intrinsic |
+| `$T_w$` | `window=` on a `mean` bridge |
+| `$\Delta_{mon}$`, `$T_{mon}$`, `$T^{+}_{mon}$` | `Monitor(dt=)`, `Monitor(window=)`, `Monitor(align=)` |
+| resampling choice | `bridge=` |
+
+---
+
+## 2. Architecture
+
+```
+  SPEC          Model, Subnetwork, Connection, Monitor        mutable, validating
+   │            (this is exactly docs/usage_sketch.py)
+   │  configure(T, warmup): resolve names, build schedule, size buffers,
+   │                        fix scan lengths, allocate outputs
+   ▼
+  PLAN          Plan   — static: shapes, buffer lengths, run length, schedule, callables
+   │            Params — dynamic: weights, delays, per-node parameters, noise amplitudes
+   │  jit
+   ▼
+  RUNTIME       run(plan, params, state) -> (state, outputs)     pure
+                  prologue:  params -> gather offsets, bridge weights
+                  lax.scan:  superstep body
+```
+
+- Three places do work, and the rest of this document names them: the **host** — plain
+  Python/NumPy *outside* the jitted function, where exact `Fraction` arithmetic is available,
+  covering `configure()` and the checks run before each call; the **prologue** — inside the
+  jitted function but ahead of the loop, run once per call on traced arrays; and the **scan
+  body** — the loop itself, run once per superstep.
+- `Plan` is a **static** argument to the jitted function: hashable, no arrays — shapes, buffer
+  lengths, the run length, the schedule, and the model / stepper / coupling callables. `Params`
+  and `SimState` are **pytrees**, so `jax.grad` with respect to weights, per-node parameters or
+  delays and `jax.vmap` over parameter sweeps work without recompiling.
+- What sorts a quantity into `Plan` is **what `jit` must specialize on**, not what conceptually
+  belongs to the network. That is why the run length sits in `Plan` even though it is a property
+  of a run rather than of a model — a `lax.scan` length is always a Python integer, so `T` was
+  never dynamic to begin with — and why the delays do not, even though they look structural.
+- **Delays are dynamic** (§4.4), the `ceil`/`nearest` connections of §4.4 excepted.
+  `configure()` does not resolve `$D^c$` into index tables; everything derived from a delay is
+  computed in the **prologue**, once per call, and is therefore a function of `Params` rather
+  than a compile-time constant. What `configure()` fixes is the *bound* — the history-buffer
+  horizon — not the delays.
+- The plan is **internal**. `simulate(parameters=...)` re-runs a configured network with
+  different `Params` and is the supported route to sweeps and gradients.
+- `configure(T=None, warmup=None)` is called automatically by `simulate()`, which passes its
+  own `T` and `warmup`, so the user is never obliged to call it. It has two stages: without
+  `T` it validates, resolves names, sizes the history buffers and builds the schedule — the
+  whole structural part, so `net.configure()` on its own is still a useful early error check;
+  with `T` and `warmup` it also fixes the two scan lengths and allocates the monitor outputs.
+  The completed plan is cached on `(T, warmup)`, so a loop over parameter values at one run
+  length compiles once, and re-running at a new `T` recompiles rather than failing.
+- Connections declared via `Subnetwork.add_intra_connections` are accumulated on the
+  subnetwork and harvested when the `Network` is built — a subnetwork is fully specifiable
+  before any network exists. A subnetwork belongs to exactly one network.
+- Validation is eager wherever a single object suffices (port names at `connect` and
+  `set_monitors`, shapes at assignment); the rest happens at `configure()`. Errors quote
+  user-facing names.
+
+**Checked at `configure()`:** subnetwork names unique — `Result` indexing and the PRNG key
+derivation (§4.5) both rest on it; every `$\Delta$` an integer multiple of the smallest, and the
+resulting superstep within the unroll limit (§5);
+`bridge` given whenever source and target rates differ; `ceil`/`nearest` used only with static
+delays, and never resolving past the reader's current tick (§4.4); every delay within the
+declared `max_delay` of its connection; monitor `dt` and `window` integer multiples of the
+subnetwork `$\Delta$`, and its `align` lookahead a multiple of `$\Delta$` within
+`$[0, T_{mon}]$`; `T` and `warmup` integer multiples of the superstep, and `T` an integer
+multiple of every monitor `dt`; weight and delay matrix shapes `$(n_{tgt}, n_{src})$`; every
+parameter supplied or defaulted; input noise only on discrete-time models; state noise named by a port
+only where that port enters its state equation additively; noise implies a stochastic stepper;
+`ref_port` present iff the coupling has `needs_target`; identity `$h^m_{post}$` on ports with
+no couplings; initial state and any explicit history matching the model and the computed
+horizon.
+
+---
+
+## 3. Package layout
+
+```
+src/hwbs/
+  __init__.py        public API
+  typing.py          Array, Key, PortName, Time, Theta, Params aliases
+  errors.py          ConfigurationError, PortError, RateError
+  timegrid.py        ms convention; dt as Fraction; base tick = min dt; multiples, lcm
+
+  models/
+    base.py          ContinuousModel / DiscreteModel protocols; ParamSpec
+    params.py        named per-node parameters -> arrays; broadcasting
+    library/         wilson_cowan.py, montbrio.py, linear.py (analytic test reference)
+    ann/             rssm.py loader; trained-weight containers
+
+  integrate/
+    base.py          Stepper protocol
+    deterministic.py euler, heun, rk4
+    stochastic.py    euler_maruyama, heun_stochastic
+    discrete.py      pass-through stepper for DiscreteModel
+
+  connectivity/
+    connection.py    Connection spec
+    coupling.py      Coupling protocol; Direct
+    select.py        pi^c as a coefficient vector over output ports
+    delays.py        ms -> base ticks; horizon bound; the static path for ceil/nearest
+    history.py       observable ring buffers, tick-addressed indexing, delayed gather
+    bridge.py        floor / ceil / nearest / linear / mean; derived windowed-mean buffers
+
+  ports.py           input-port configuration: h_post, input noise, accumulation
+  noise.py           noise-amplitude containers; PRNG key derivation and threading
+
+  monitors/
+    base.py          Monitor protocol: state, dt, window, n_channels
+    select.py        reduce_ports: none / sum / mean / coefficient vector
+    temporal.py      TemporalAverage; Raw and Subsample as default-setting constructors
+    bold.py          Balloon–Windkessel
+
+  network/
+    subnetwork.py    Subnetwork spec
+    network.py       Network; connect(); configure(); simulate()
+    schedule.py      multi-rate schedule; superstep construction
+    compile.py       spec -> Plan + Params
+    plan.py          frozen Plan dataclasses
+
+  runtime/
+    state.py         SimState pytree; initial conditions, history, warm-up
+    prologue.py      Params -> gather offsets and bridge weights, once per call
+    kernel.py        one subnetwork step
+    loop.py          superstep body; lax.scan driver
+
+  result.py          Result, Series
+```
+
+| Concern | Owner |
+| --- | --- |
+| `$f$`, `$F$`, `$g$`, port and parameter names | `models/` |
+| turning `$f$` into a step of size `$\Delta$` | `integrate/` |
+| who talks to whom, how far, how strongly, through what | `connectivity/` |
+| what a port does with what arrives (`$h^m_{post}$`, `$\sigma^{in}_{i,m}$`) | `ports.py` |
+| node count, per-node `$\theta$`, stepper, local clock | `network/subnetwork.py` |
+| rate reconciliation, schedule, validation | `network/schedule.py`, `compile.py` |
+| executing the loop | `runtime/` |
+| what is recorded, at what rate | `monitors/` |
+
+---
+
+## 4. Core abstractions
+
+### 4.1 Model
+
+```python
+class ContinuousModel(Protocol):
+    state_vars:   tuple[str, ...]        # n_state = len(state_vars); likewise for the ports
+    input_ports:  tuple[str, ...]
+    output_ports: tuple[str, ...]
+    param_spec:   Mapping[str, ParamSpec]
+    additive_ports: Mapping[str, str]    # port -> the state var it feeds additively
+
+    def dfun(self, x: Array, theta: Theta, u: Array) -> Array: ...
+    def observe(self, x: Array, theta: Theta) -> Array: ...
+
+class DiscreteModel(Protocol):
+    ...                                  # same attributes
+    dt: Time                             # intrinsic, read-only, ms
+
+    def step(self, x: Array, theta: Theta, u: Array, key: Key) -> Array: ...
+    def observe(self, x: Array, theta: Theta) -> Array: ...
+```
+
+`Theta` is one node's `$\theta_i$` — the model-facing parameter bundle. It is *not* `Params`,
+the dynamic pytree of §2, which holds `$\theta$` for every node alongside weights, delays and
+noise amplitudes. A `ParamSpec` is what the model declares about one entry of `$\theta$`: its
+default, its units, and the range outside which `configure()` warns.
+
+All model functions are written **for a single node**; `vmap` over nodes is applied in
+`compile.py`, so model code stays readable and the batching strategy stays replaceable.
+`observe` is separate from the dynamics because for a trained model the output ports are a
+decoding of a latent state, not the state itself. Trained weights (`$\psi$`, `$\phi$`) live on
+the model and are shared by all its nodes; `$\theta_i$` lives on the subnetwork and has a
+leading node axis. `additive_ports` is what makes `set_state_noise(port)` checkable — and,
+being a mapping rather than a set, it also says *which* diagonal entry of `$\Sigma_i$` the port
+names.
+
+`DiscreteModel.step` takes a key because `$F$` may be probabilistic.
+
+### 4.2 Subnetwork and input ports
+
+```python
+Subnetwork(model, name=..., size=n, parameters={...}, method=..., dt=...)
+```
+
+Owns the node count, `$\theta$` as a dict of name → scalar or `(n,)` array, the stepper, its
+clock, its port configuration, its monitors, and the connections declared through it.
+A continuous model requires `method` and `dt`; a discrete model takes `dt` from the model and
+rejects both a conflicting `dt` and any `method`.
+
+An **input port** is a configured object, not just an index: it carries `$h^m_{post}$` and,
+for discrete-time models, `$\sigma^{in}_{i,m}$`. Contributions from all couplings targeting the
+port are summed, then `$h^m_{post}$` is applied once, then input noise is added — the order in
+`modeling.md`, not per-coupling post-processing. Both are configured per subnetwork, so two
+subnetworks sharing a model may differ.
+
+A port with no couplings must keep the identity `$h^m_{post}$`; `configure()` raises
+otherwise. This is what lets the runtime apply post unconditionally: with identity,
+`$h^m_{post}(0) = 0$`, so an unconnected port contributes nothing and no special case is
+needed. Any other post would silently inject the constant `$h^m_{post}(0)$`. Input noise on
+such a port is fine and is not a special case: it drives the model with noise alone.
+
+### 4.3 Connections and coupling
+
+```python
+Connection(
+    source=(subnet, 'L23E'), target=(subnet2, 'e'),
+    weights=W,                       # (n_tgt, n_src), [to, from]
+    lengths=L, velocity=v,           # or delays=D directly, ms
+    reduce_ports=None,               # with source=[...] gives pi_src; required iff
+                                     #   source= names more than one port
+    coupling=coupling.Direct(),
+    ref_port=None,                   # pi_tgt; only for couplings with needs_target
+    bridge=...,                      # required when the two rates differ
+    window=...,                      # T_w, for bridge='mean'; defaults to dt_tgt
+    max_delay=None,                  # ms; horizon bound (§4.4). Defaults to max(D) at
+                                     #   configure time; declare it to sweep beyond that.
+                                     #   min_velocity= is the equivalent with lengths=
+)
+```
+
+A `Connection` is built by `Network.connect()` or `Subnetwork.add_intra_connections()`, which
+are the user-facing spellings; the signature above is its full parameter set.
+
+`$\pi^c_{src}$` and `$\pi^c_{tgt}$` are stored as **coefficient vectors over output ports** —
+one-hot for a single port, uniform for a mean, arbitrary for a weighted mean. Their linearity
+is what allows the runtime to reduce before or after resampling, whichever is cheaper.
+
+The vector is also the user-facing form: `reduce_ports` is `'sum'`, `'mean'`, or a sequence of
+coefficients over the ports named in `source=`. A weighted mean is spelled as that sequence
+rather than as a separate `weights=`, which would collide with the connectivity matrix. Because
+`$\pi^c$` is scalar-valued, a connection has no "keep the ports apart" option: `reduce_ports` is
+required exactly when `source=` names more than one port. A monitor takes the same values plus
+`'none'`, which is meaningful there (§4.6).
+
+```python
+class Coupling(Protocol):
+    needs_target: bool
+    def pre(self, src: Array, tgt: Array | None) -> Array: ...   # post-pi, one value per node
+```
+
+The binary signature is adopted now because it is public API and expensive to change later;
+v1 ships only `Direct` (`(src, tgt) -> src`, `needs_target = False`). `Difference`, `Kuramoto`,
+`Sigmoidal` and conductance-style couplings all fit the same signature. `$h^m_{post}$` is
+deliberately *not* on this protocol — it belongs to the port (§4.2).
+
+For a coupling with `needs_target`, `$y_i(t)$` is free: at the start of a step the incoming
+state is `$x_i(t)$`, so `observe` gives it directly. `ref_port` names a single output port of
+the target model in v1; it can accept a list plus a reduction later without breaking callers.
+
+### 4.4 History, delays and bridges
+
+**Time is an integer.** Everything the loop does with time is integer arithmetic on **base
+ticks**. `dt_base` is the smallest `$\Delta$` in the network (§5); subnetwork `S` steps every
+`m_S = $\Delta_S$ / dt_base` ticks; `SimState` carries one integer tick counter `n`. Which
+subnetwork fires on which tick, where a monitor emits, how far back a gather reaches — integers
+throughout, so no float comparison ever decides which grid point something lands on.
+
+The delay is the single exception. `Params.delays` holds `$\tau^c_{ij}$` **in base ticks**,
+converted from milliseconds on the host, where `$\Delta$` is an exact `Fraction`. It stays a
+float, because a delay need not land on a grid point — that is exactly what `linear`
+interpolates across and what makes a gradient with respect to conduction velocity meaningful.
+Past that conversion, milliseconds do not reappear until the results are labelled.
+
+**The history buffer.** Each subnetwork keeps one ring buffer of **observables**,
+`(horizon, n_nodes, d_o)`, plus a write pointer; states are never buffered. `S` writes one
+entry every `m_S` ticks: the observable at the endpoint of the step it has just taken.
+
+The buffer is addressed **by absolute tick, never by recency** — the entry for tick `n` sits in
+slot `(n / m_S) mod horizon`. No stamp is stored alongside it; the tick is recoverable from the
+counter, and the point of writing the arithmetic this way is that a multi-rate read never
+becomes "count backwards from now", which is where off-by-ones live. It also makes one
+otherwise-alarming fact ordinary: a slow subnetwork's newest entry is for a tick up to
+`m_S - 1` ahead of the current one, because it wrote the endpoint of a step it has already
+taken. That is the look-ahead entry `linear` interpolates against.
+
+`horizon = ceil(max_delay / $\Delta$) + n_w + 2`, counted in *this subnetwork's own samples*
+rather than in ticks: `n_w` for the averaging window, one entry for the look-ahead, and one of
+margin so a write never lands on the oldest entry still needed. `max_delay` and `n_w` are
+maxima over the connections *sourcing* it.
+
+**The gather.** Target `T` fires at tick `n` and wants `S` at `n - $\tau_{ij}$`. Measured in
+`S`'s own samples that is
+
+```
+q_ij = (n - tau_ij) / m_S      floor(q) picks the sample, q - floor(q) is the fraction
+```
+
+`floor`, `ceil`, `nearest` and `mean` round `q`; `linear` weighs the pair. Dividing by the
+integer `m_S` rather than by a float step is what keeps a delay that is a whole number of source
+steps — `$\tau = 5.0$` against `$\Delta_{src} = 0.1$` — landing on sample 50 exactly rather than
+on 49.9999.
+
+The **offset** from `S`'s newest sample back to `floor(q)` depends on `n` only through
+`n mod m_S`, and `m_S` divides the superstep, so it depends only on the tick's phase within the
+superstep — which is static. Every delay-derived quantity is therefore computed **once per call
+in the prologue**: one integer offset matrix per (connection, firing phase), plus a fractional
+weight matrix for `linear`. The scan body does nothing but integer gathers, at the cost of a
+constant index matrix.
+
+**Delays are dynamic.** `$D^c$` consequently lives in `Params`, not `Plan`, and `configure()`
+never resolves it into an index table. What that buys is that a conduction-velocity sweep is one
+compilation and one `vmap` rather than one compilation per velocity; with `lengths` +
+`velocity`, `$v$` is a single traced scalar and `$D^c = L^c / v$` is formed in the prologue. Two
+constraints follow, both enforced at `configure()`:
+
+- **The horizon is a shape, so it must be declared rather than discovered.** The buffer is
+  sized from `max_delay`, which defaults to the largest delay present at configure time.
+  Sweeping to *longer* delays — a lower velocity — requires declaring `max_delay=` (or
+  `min_velocity=`) on the connection. Overrunning the horizon at runtime is silent: the
+  arithmetic wraps modulo `horizon` and returns a stale entry, and `jit` cannot raise. A
+  host-side bound check runs on every non-traced `simulate()`; under `vmap` or `grad` the
+  declared bound is the only protection, which is why it is declared and not inferred.
+- **`ceil` and `nearest` keep static delays.** Their causality check below is decidable only
+  when `$\tau^c_{ij}$` is known at configure time, so connections using those two bridges hold
+  `$D^c$` in `Plan` and changing it recompiles. `floor` is safe by construction, `mean`
+  resolves through a floor index, and `linear` is safe by the argument below — the three
+  bridges that carry the multi-rate work stay dynamic.
+
+**Gradients with respect to delays exist only through `linear`.** `floor`, `ceil`, `nearest`
+and `mean` resolve a delay into an integer index, so the result is piecewise constant in
+`$\tau$` and the derivative is zero almost everywhere — uninformative, not merely awkward.
+`linear`'s fractional weight is continuous in `$\tau$`, and its gradient is the exact
+derivative of the piecewise-linear interpolant. Fitting a conduction velocity by gradient
+descent is therefore a `linear`-bridge operation.
+
+**Every bridge is available in any direction** — the rate relation makes some choices natural,
+not obligatory — and all of them read from the source's own grid; nothing is ever materialized
+on the target's grid. What differs between them is the gather:
+
+| bridge | reads | extra state |
+| --- | --- | --- |
+| `floor`, `ceil`, `nearest` | one sample, via the prologue's `(n_tgt, n_src)` index matrix | none |
+| `linear` | two samples plus the prologue's `(n_tgt, n_src)` weight matrix | none |
+| `mean` | one sample of a windowed-mean signal derived from the buffer | one derived ring buffer per (source subnetwork, distinct `$T_w$`) |
+
+`mean` is the only one needing state, and it earns it: evaluating the window per connection
+would need an `(n_tgt, n_src, n_w)` gather, which is the one real memory blow-up here. The
+windowed mean depends only on the source and `$T_w$`, so it is computed once per source step
+and then gathered with integer offsets exactly like `floor`. With the default
+`$T_w = \Delta_{tgt}$` that is one buffer per (source, distinct target rate) actually used, and
+none at all if no connection uses `mean`.
+
+**Only `linear` may read ahead.** The value a bridge delivers must belong to a tick at or
+before `n`, the reading step's own tick: no step is driven by a source value from its own
+future, even when the buffer holds one. `linear` satisfies this by construction — it evaluates
+at `n - $\tau_{ij}$`, and that one of its two bracketing samples belongs to a later tick is
+invisible in the result. That bracket is what the look-ahead entry exists for. `floor`
+satisfies it trivially. `ceil` and `nearest` do not: they round `q` up, to a sample that can
+belong to a tick after `n`. They are safe when every target tick falls on the source grid —
+that is, when the source is not the slower of the two — or when the delay is at least one
+source step, since then a source sample always lies between `n - $\tau_{ij}$` and `n`. Tick
+phases are static, and so, for these two bridges, are the delays, so `configure()` can decide
+this and reject the unsafe combination rather than silently degrading to `floor`.
+
+A dense delayed gather is `take_along_axis` over the prologue's index matrix, `O(N²)` per
+connection per step, which is fine at whole-brain `N`.
+
+### 4.5 Noise and randomness
+
+State noise `$\Sigma_i$` is consumed **inside the stepper**, because the `$\sqrt{\Delta}$`
+scaling is part of the integration scheme; it is stored as a per-node vector over state
+variables (diagonal `$\Sigma$`). `set_state_noise(name, sigma=)` resolves `name` as an input
+port if the model has one by that name — in which case it must be in `additive_ports`, and the
+entry set is the state variable that port feeds — and as a state variable otherwise. The two
+readings agree wherever both exist, and a model where they would not is rejected at
+`configure()`. This is what lets a latent-state model, which exposes no additive port, address
+its noise at all.
+Input noise `$\sigma^{in}_{i,m}$` is added to the port buffer after `$h^m_{post}$`, and only
+for discrete-time models; like `$\Sigma_i$` it broadcasts from a scalar or is given per node.
+Noise on a subnetwork forces a stochastic stepper; pairing it with `rk4` is rejected rather
+than silently promoted.
+
+**Keys.** A subnetwork needing randomness carries one key in `SimState` and splits it once per
+firing, `key, k_state, k_input, k_model = split(key, 1 + n_consumers)` with the arity static,
+writing `key` back to the carry; one with no noise and a deterministic model carries none, so a
+deterministic network runs with no PRNG machinery at all. Initial keys are
+`split(root, n_subnets)` assigned in **name-sorted order**, so permuting the subnetwork list
+changes nothing (§5) — sorted rather than hashed because Python's `hash()` on strings is salted
+per process. Nothing is a function of the tick counter: the key rides in `SimState`, so chained
+runs and warm-up continue the stream for free and the noise does not care how ticks are
+numbered.
+
+A stochastic multi-stage stepper draws **once per step, not once per stage** — Heun- and
+Milstein-type schemes need predictor and corrector to share the increment `$\Delta W$`, and a
+per-stage key silently costs the scheme its strong order.
+
+### 4.6 Monitors
+
+A monitor is a pipeline: reduce over ports → optional stateful transform → temporal average →
+emit. `reduce_ports` acts across ports, never across nodes: `'none'` keeps each port as its own
+channel, while `'sum'`, `'mean'` and a coefficient sequence — the values a connection takes
+(§4.3) — collapse them to one. `Bold` uses the stateful stage for the Balloon–Windkessel model,
+so `monitors/base.py` must give monitors state.
+
+`Bold` integrates that state at the monitored subnetwork's `$\Delta$`; there is no second
+internal rate to reconcile against the time grid. Where `$\Delta$` is too coarse for the
+hemodynamic equations, it substeps a fixed number of times per sample with the reduced signal
+held constant, the count being decided from `$\Delta$` at configure time and thus static.
+
+Sampling interval and averaging window are **separate**: `dt` is the emit interval and `window`
+(default `dt`) the length of the half-open interval averaged into each sample, both integer
+multiples of the subnetwork `$\Delta$`, so windows may overlap or leave gaps. `align` places
+that window relative to the emit time, as the lookahead `$T^{+}_{mon}$`: the sample labelled `t`
+averages `$( t - T_{mon} + T^{+}_{mon},\; t + T^{+}_{mon} ]$`. `'causal'` is `$T^{+}_{mon} = 0$`
+and the default; `'center'` is `$\lfloor (n_{window} - 1)/2 \rfloor \, \Delta$`, symmetric when
+`n_window` is odd and half a step into the past when it is even; an explicit lookahead in ms is
+also accepted. The count is `n_window` either way — a half-open interval of length
+`$n \Delta$` holds exactly `n` grid points wherever it is placed.
+
+Implementation: a ring buffer of the last `n_window` reduced samples per monitor, degenerating
+to a plain accumulator when `window == dt` and `align` is causal. A lookahead does not enlarge
+it and defers nothing: no stage of the pipeline is acausal, so a window is emitted on the tick
+`c` it completes and merely *labelled* `$c - T^{+}_{mon}$`. `align` is a labelling convention.
+The sample count stays `$T / \Delta_{mon}$`; what moves is `Series.time`, which spans
+`$(-T^{+}_{mon},\; T - T^{+}_{mon}]` — the run reports exactly the interval it can and never
+extends past `T`, and labels reaching `T` are had by asking for `$T + T^{+}_{mon}$`. Labels may
+be negative and, `$T^{+}_{mon}$` being a multiple of `$\Delta$` and not of `dt`, off the `dt`
+grid. Windows reaching before `t = 0` are covered by warm-up where there is one (§4.7) and by
+the repeated initial observable otherwise.
+
+The smallest window is one sample, so `TemporalAverage` already covers the other two temporal
+monitors: `Raw` is `dt = window = $\Delta$`, `Subsample` is `window = $\Delta$` at a coarser
+`dt`. They exist as constructors that set those defaults, not as separate classes — one
+averaging path, three names for it.
+
+Monitors are an ordered list per subnetwork addressed by index. Output arrays are preallocated
+when the plan is completed with `T` (§2), at which point `T / dt` is statically known. They
+ride in the scan carry and are written with `dynamic_update_slice` on completion ticks rather
+than stacked as scan outputs: a monitor `dt` is a multiple of its subnetwork `$\Delta$` but need not
+divide the superstep, so the number of emits per superstep is not constant and there is nothing
+of fixed shape to stack.
+
+### 4.7 State, initial conditions and results
+
+`SimState` is a pytree: per subnetwork the state `(n_nodes, d_s)`, the observable ring buffer
+and its pointer, monitor states and, where §4.5 calls for one, a PRNG key; plus the
+windowed-mean buffers of §4.4 and the tick counter.
+
+Initial conditions are passed as `init={subnetwork_name: ...}` — by name, as §1.5 asks, not as
+a positional list — each entry an `(n_nodes, d_s)` array, a dict `{state_var: scalar or (n,)}`,
+or `'zeros'`. `init=` and `state=` are alternatives; exactly one is given. **History is derived
+by default**: the buffer is filled with `observe(init, theta)` repeated over the horizon, i.e.
+the system is taken to have rested at that state. An explicit `(horizon, n_nodes, d_o)` array
+may be passed instead to reproduce a specific past. `warmup=` integrates the network before
+`t = 0` — the
+practical way to shed the constant-history transient, and the only sensible way to reach a
+consistent latent state for a trained model. What warm-up discards is the **output**, not the
+monitors: they keep running and their state keeps integrating, so a stateful monitor arrives at
+`t = 0` already past its own transient rather than starting cold, which for BOLD is the
+difference between the first minute being hemodynamic settling and being signal. Warm-up is a
+second scan, of its own statically known length, carrying the whole `SimState` — monitor states
+included — but allocating no output arrays; that length is why `warmup` keys the plan alongside
+`T` (§2).
+
+`simulate()` returns a `Result`: monitors differ in rate and channel count, so the output is
+ragged. `res['cortex'][0]` is a `Series` with `.time` and `.data` of shape
+`(n_samples, n_nodes, n_channels)`; subnetworks index by name or position, monitors by
+position. `res.final_state` carries state, history and keys, and can be passed back as
+`simulate(state=...)` to continue a run or to reuse one warm-up across a sweep.
+
+---
+
+## 5. Simulation loop
+
+**Time grid.** `$\Delta$` is stored as an exact `Fraction`, so divisibility is decided exactly
+rather than by tolerance. A user-supplied float is read as the decimal it looks like —
+`Fraction(str(dt))`, so `0.1` becomes `1/10` and not the binary `0.1000000000000000055…`,
+against which `0.3` would fail to be an exact multiple; a `Fraction` or `Decimal` may be passed
+directly.
+
+`dt_base` is the **smallest** `$\Delta$`, and every step must be an integer multiple of it:
+`$\Delta_i = m_i \cdot \mathrm{dt\_base}$`. Deliberately not the gcd — a gcd rule would accept
+`$0.3$` alongside `$0.7$` and invent a base tick on which nothing ever fires, whereas requiring
+a multiple of the fastest step keeps the fastest subnetwork firing on every tick and makes
+commensurability a check the user can actually fail. All bookkeeping downstream is in integer
+base ticks (§4.4).
+
+The scan body is one **superstep** of `L = lcm(m_i)` base ticks. Which subnetwork fires on which
+tick is statically known — the firing set at tick `p` is `{S : p mod m_S == 0}`, a compile-time
+constant — so the body is straight-line code with no `lax.cond` anywhere, and the phase a
+prologue matrix is indexed by is a Python integer. It holds `$\sum_S L / m_S$` subnetwork-step
+blocks, which is a **compile-time** cost and not a runtime one: the fast subnetwork takes
+`T / dt_base` steps over the run either way, and `L` only fixes how many of them are distinct
+code rather than scan iterations.
+
+Mutually prime `$m_i$` blow `L` up — `$m = \{1, 7, 11, 13\}$` gives `L = 1001` — and XLA compile
+time grows superlinearly with it. Past a limit on `L`, a module constant of order 1024 that
+admits every rate combination anyone actually wants, `configure()` **rejects** rather than
+falling back: a `RateError` naming the two steps and asking for one to be made a multiple of the
+other. Such a combination is a modeling accident in this domain, and the min-`$\Delta$` rule
+already pushes steps towards dividing each other; the one `$\Delta$` a user cannot change is a
+trained model's intrinsic `dt`, so the rule points them at adjusting the other. The rolled
+alternative — one base tick per scan iteration with `lax.switch` on the phase — is documented
+here rather than shipped, because it is a second implementation of the loop, and its phase would
+arrive batched under a `vmap` over `SimState`, degenerating the switch into evaluating every
+branch.
+
+**Dtype.** Time is integer, as above. States and observables follow the JAX default; x64 is
+worth enabling for the convergence tests of §6, where float32 otherwise puts a floor under the
+error being measured.
+
+**Prologue.** Ahead of the scan, `Params` is turned into the per-connection gather offsets and
+bridge weights (§4.4). Once per call, so it is invisible next to the loop.
+
+**One subnetwork step**, computing `$x_{k+1}$` from `$x_k$`:
+
+```
+1  gather delayed source observables (bridge applied) for each connection
+2  pre-coupling, weights, sum over couplings per input port
+3  h_post per port; then input noise (discrete-time only)
+4  step: x <- stepper(dynamics, x, theta, u_of, dt, key); state noise enters here
+     u_of is a callable of stage time; v1 returns the same u for every stage
+5  y = observe(x, theta); push into the ring buffer, advance the pointer
+6  feed monitors; write to output arrays on emit ticks
+```
+
+**Ordering.** Every subnetwork firing on a tick reads the incoming `SimState`, so results do
+not depend on the order subnetworks were declared in. No assumption about within-tick order is
+needed for the multi-rate case either: the look-ahead sample a fast step interpolates against
+was written on an earlier tick.
+
+**Inputs are frozen across a stepper's stages.** `u` is computed once per step and held across
+the internal stages of Heun or RK4. Holding it fixed costs the coupling term the same order a
+Lie splitting would, first, so a multi-stage stepper does not keep its order under instantaneous
+coupling. This is a property of cross-node coupling as such, not of how nodes are distributed
+over subnetworks: intra- and inter-subnetwork connections are the same mechanism (§1.4) and are
+frozen alike, so a single subnetwork with intra-connections loses the order just as a split one
+does. Delayed coupling need not suffer this: at the stage times the input is already determined,
+from history when the delay exceeds the reader's step, or from the interpolant in the slow→fast
+case. The `Stepper` protocol
+therefore takes `u` as a **callable of stage time** rather than an array, so per-stage
+evaluation can be added without changing the interface. v1 evaluates it once.
+
+**Known limitation.** Reading a fast subnetwork from a slow one is the dominant multi-rate
+error: a slow step over `$[t, t + \Delta_{slow}]$` is driven by whatever the bridge returns at
+the left endpoint — for `mean`, the natural anti-aliasing choice here, an average over the
+*preceding* window. That is an `$O(\Delta_{slow})$` error with no cheap fix (the remedies are
+predictor–corrector sweeps, waveform relaxation, or fastest-first ordering for that pair).
+Documented, not solved, in v1.
+
+---
+
+## 6. Testing strategy
+
+- **Steppers.** Linear ODE against the matrix exponential; measured convergence order of each
+  stepper in isolation.
+- **Delays.** A single delayed linear node against a reference DDE solution; phase relations
+  of a delayed oscillator pair.
+- **Dynamic delays.** Delays supplied through `Params` reproduce bitwise the same delays baked
+  in as constants; `vmap` over conduction velocity matches a Python loop over the same
+  velocities; `grad` of a scalar cost with respect to velocity through a `linear` bridge
+  matches a finite difference, and is identically zero through `floor`; a delay exceeding the
+  declared `max_delay` is caught on the host path, and the tick representation resolves
+  `$\tau = 5.0$` against `$\Delta = 0.1$` to the exact grid point.
+- **Zero-delay coupling has no lag.** Two subnetworks at one rate with zero delay must match the
+  same nodes placed in a *single* subnetwork with the same links as intra-connections — bitwise,
+  and for every stepper including `rk4`. Splitting changes nothing here: intra and inter
+  connections are one mechanism (§1.4) and `u` is frozen per step either way, so anything but
+  equality is an off-by-one in the history read.
+- **Coupling costs a multi-stage stepper its order.** Measured against an *external* reference
+  whose coupling sits inside `dfun`, and is therefore re-evaluated at each RK stage: hwbs agrees
+  to round-off for `euler`, and to first order for `heun` and `rk4`. That is the frozen-input
+  limitation of §5, and it belongs to cross-node coupling as such — an intra-subnetwork link
+  degrades the order exactly as an inter-subnetwork one does. Keeping this separate from the
+  test above is the point: the first is a correctness check that must hold bitwise, this one is
+  an accuracy measurement that must not.
+- **Order independence.** Permuting the subnetwork list changes nothing, bitwise — with noise
+  on, which is the case that actually tests the key derivation of §4.5.
+- **Bridges.** At the default `$T_w = \Delta_{tgt}$`, `mean` windows tile the source samples
+  exactly — every sample in exactly one window, none twice — while a non-default `$T_w$` is
+  checked against an offline average instead; `floor`/`ceil`/`nearest` agree on-grid and
+  bracket correctly off-grid.
+- **Noise.** OU process mean and variance against analytic values; **`$\Delta$`-invariance of
+  the stationary variance**, which is what catches a `$\sqrt{\Delta}$` scaling error; input
+  noise, conversely, must scale per step.
+- **Monitors.** A temporal average equals the offline average of a raw monitor over the same
+  window, including `window != dt` and including `align='center'`, where the offline reference
+  is what catches an emitted sample being labelled at the window's end instead of its reference
+  point; a centered monitor's labels tile the chained runs below with no gap and no overlap;
+  BOLD against a reference HRF.
+- **Warm-up and chaining.** `simulate(T=2T)` equals `simulate(T)` followed by
+  `simulate(T, state=res.final_state)`, noise stream included. And `simulate(T, warmup=W)`
+  equals `simulate(T=W)` with its result thrown away followed by `simulate(T, state=...)` —
+  monitor states included, which is the assertion that pins warm-up to *output discarded,
+  monitors not disabled*.
+- **JAX contracts.** `jit`, `grad` with respect to weights and parameters, and `vmap` over a
+  parameter sweep, as smoke tests on a small network in CI.
+
+---
+
+## 7. Implementation stages
+
+| Stage | Content |
+| --- | --- |
+| M0 | `timegrid`, model protocols, linear + Wilson–Cowan models, Euler/Heun, one subnetwork, no delays, raw monitor, `Result` |
+| M1 | observable ring buffers, intra-subnetwork delays through the runtime prologue (§4.4), `Connection` and `Coupling` with `Direct`, port config (`h_post`), `TemporalAverage` |
+| M2 | state noise, stochastic steppers, PRNG threading |
+| M3 | several subnetworks at a **common** rate; `Network.connect`; order-independence and zero-lag tests |
+| M4 | multi-rate schedule, superstep, all bridges, windowed-mean buffers |
+| M5 | discrete-time and ANN models: `DiscreteModel`, RSSM loader, input noise, warm-up-based latent init |
+| M6 | BOLD monitor, further couplings, `simulate(parameters=...)`, velocity sweeps and delay gradients, `grad`/`vmap` hardening |
+
+M0–M3 give a usable single-rate simulator and should have a solid test suite before M4, which
+is where the actual novelty — and most of the risk — sits.

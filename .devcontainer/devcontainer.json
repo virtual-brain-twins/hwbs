@@ -1,0 +1,23 @@
+{
+  "build": { "dockerfile": "Dockerfile" },
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {},
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1.0": {}
+  },
+
+  "hostRequirements": { "gpu": true },
+  "runArgs": ["--gpus", "all"],
+
+  "mounts": [
+    "source=claude-code-config,target=/home/vscode/.claude,type=volume"
+  ],
+  "containerEnv": {
+    "CLAUDE_CONFIG_DIR": "/home/vscode/.claude",
+    "NVIDIA_DRIVER_CAPABILITIES": "compute,utility"
+  },
+
+  "onCreateCommand": "sudo chown -R vscode:v.devcontainerscode /home/vscode/.claude"
+}
+
+
+
