@@ -90,7 +90,10 @@ SPEC (mutable, validating)  ->  PLAN (frozen, static) + PARAMS (pytree)  ->  RUN
 
 ## Testing
 
-`uv run pytest`. The strategy is [design.md §6](docs/design.md) — read it before writing tests.
+`uv run pytest` for a single run; `scripts/check.sh` for everything (ruff, pyright,
+pytest) — that script is the local stand-in for CI until GitLab runners exist, and is what
+a future `.gitlab-ci.yml` should call rather than restate. The strategy is
+[design.md §6](docs/design.md) — read it before writing tests.
 
 Two kinds of assertion, and do not blur them:
 
