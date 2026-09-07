@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from hwbs!")
+"""hwbs — whole-brain simulations with heterogeneous models."""

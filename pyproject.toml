@@ -8,11 +8,17 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
-    "jax[cuda13]>=0.11.0",
+    "jax>=0.11.0",
+    "numpy>=2.0",
+    "scipy>=1.15",
 ]
 
-[project.scripts]
-hwbs = "hwbs:main"
+# GPU is an install-time choice, not a property of the library: `uv sync --extra cuda`,
+# or `pip install hwbs[cuda]`. CI and CPU-only machines take the base dependency.
+[project.optional-dependencies]
+cuda = [
+    "jax[cuda13]>=0.11.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.9.17,<0.10.0"]
@@ -21,4 +27,36 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "pytest>=9.0.2",
+    "ruff>=0.9",
+    "pyright>=1.1.390",
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers --strict-config"
+xfail_strict = true
+filterwarnings = ["error"]
+markers = [
+    "slow: slow enough to be worth deselecting during development",
+    "x64: needs float64; deselected in the float32 CI job",
+    "gpu: needs a GPU; not run in CI",
+]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+# usage_sketch.py is a normative API sketch, not runnable code: undefined names are the point.
+extend-exclude = ["docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "NPY", "RUF", "ANN"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["ANN"]
+
+[tool.pyright]
+include = ["src", "tests"]
+pythonVersion = "3.12"
+typeCheckingMode = "basic"
+venvPath = "."
+venv = ".venv"

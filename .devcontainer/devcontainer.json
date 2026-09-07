@@ -16,7 +16,8 @@
     "NVIDIA_DRIVER_CAPABILITIES": "compute,utility"
   },
 
-  "onCreateCommand": "sudo chown -R vscode:v.devcontainerscode /home/vscode/.claude"
+  "onCreateCommand": "sudo chown -R vscode:vscode /home/vscode/.claude",
+  "postCreateCommand": "uv sync --extra cuda"
 }
 
 
