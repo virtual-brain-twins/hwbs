@@ -82,6 +82,14 @@ subnet1 = Subnetwork(
 w1a = np.ones((n1, n1))  # Connectivity matrix, indexing w[to, from]
 subnet1.add_intra_connections(weights=w1a, source='L23E', target='iL4E')
 
+# Connectivity is often sparse -- for a thresholded connectome, a density of a percent or less.
+# A scipy sparse matrix is accepted wherever a dense weights= is, here and in net.connect below,
+# with the same w[to, from] indexing:
+# w1a = scipy.sparse.csr_matrix(...)
+# The stored pattern is the set of connections -- an explicitly stored zero is a connection of
+# weight zero, not an absent one, so a weight can be swept up from zero. lengths= may stay dense,
+# and is then read only where weights has an entry.
+
 # Or if we have multiple sources:
 # subnet1.add_intra_connections(weights=w1a, source=['L23E', 'L4E'], target='iL4E', reduce_ports='mean')
 # reduce_ports is 'sum' / 'mean' or a sequence of coefficients over the ports in source=;

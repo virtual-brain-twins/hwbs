@@ -24,10 +24,12 @@ implemented. Notation follows `modeling.md` throughout.
    `(horizon, n_nodes, d_o)`, a monitor output `(n_samples, n_nodes, n_channels)`. Model
    functions are written for one node and so see the feature axis alone. Connectivity matrices
    sit outside the rule: `$W^c$` and `$D^c$` are `(n_tgt, n_src)` — two node axes, indexed
-   `[to, from]`, no feature axis.
+   `[to, from]`, no feature axis. A sparse connection (§4.8) replaces the source axis with a
+   fan-in axis and carries the source index explicitly; the `[to, from]` reading of an entry is
+   what survives.
 
-Out of scope for v1: adaptive time stepping, spiking or event-driven models, sparse
-connectivity kernels, external stimuli, plotting, multi-device sharding.
+Out of scope for v1: adaptive time stepping, spiking or event-driven models, external stimuli,
+plotting, multi-device sharding.
 
 ### Vocabulary
 
@@ -89,6 +91,11 @@ connectivity kernels, external stimuli, plotting, multi-device sharding.
   computed in the **prologue**, once per call, and is therefore a function of `Params` rather
   than a compile-time constant. What `configure()` fixes is the *bound* — the history-buffer
   horizon — not the delays.
+- **A sparsity pattern is dynamic; its size is not** (§4.8). The same rule reaching the second
+  quantity that looks structural and is not. Only the *shape* of a gather must be static — its
+  indices may be traced — so a connection's edge count sits in `Plan` while the source indices
+  are an integer leaf of `Params`. Swapping one connectome for another of the same edge count
+  recompiles nothing, and `Plan` never has to hold an array it could not hash.
 - The plan is **internal**. `simulate(parameters=...)` re-runs a configured network with
   different `Params` and is the supported route to sweeps and gradients.
 - `configure(T=None, warmup=None)` is called automatically by `simulate()`, which passes its
@@ -113,7 +120,9 @@ delays, and never resolving past the reader's current tick (§4.4); every delay 
 declared `max_delay` of its connection; monitor `dt` and `window` integer multiples of the
 subnetwork `$\Delta$`, and its `align` lookahead a multiple of `$\Delta$` within
 `$[0, T_{mon}]$`; `T` and `warmup` integer multiples of the superstep, and `T` an integer
-multiple of every monitor `dt`; weight and delay matrix shapes `$(n_{tgt}, n_{src})$`; every
+multiple of every monitor `dt`; weight and delay matrix shapes `$(n_{tgt}, n_{src})$`, and for
+a sparse `$W^c$` its edge count within the declared `max_nnz` and its support contained in that
+of `lengths` / `delays` (§4.8); every
 parameter supplied or defaulted; input noise only on discrete-time models; state noise named by a port
 only where that port enters its state equation additively; noise implies a stochastic stepper;
 `ref_port` present iff the coupling has `needs_target`; identity `$h^m_{post}$` on ports with
@@ -148,6 +157,7 @@ src/hwbs/
     coupling.py      Coupling protocol; Direct
     select.py        pi^c as a coefficient vector over output ports
     delays.py        ms -> base ticks; horizon bound; the static path for ceil/nearest
+    sparse.py        edge-list connectivity: canonicalization, the fan-in layout, padding
     history.py       observable ring buffers, tick-addressed indexing, delayed gather
     bridge.py        floor / ceil / nearest / linear / mean; derived windowed-mean buffers
 
@@ -267,6 +277,9 @@ Connection(
     max_delay=None,                  # ms; horizon bound (§4.4). Defaults to max(D) at
                                      #   configure time; declare it to sweep beyond that.
                                      #   min_velocity= is the equivalent with lengths=
+    max_nnz=None,                    # edge-count bound for a sparse weights= (§4.8).
+                                     #   Defaults to the edge count at configure time;
+                                     #   declare it to sweep patterns of differing size
 )
 ```
 
@@ -328,7 +341,10 @@ taken. That is the look-ahead entry `linear` interpolates against.
 `horizon = ceil(max_delay / $\Delta$) + n_w + 2`, counted in *this subnetwork's own samples*
 rather than in ticks: `n_w` for the averaging window, one entry for the look-ahead, and one of
 margin so a write never lands on the oldest entry still needed. `max_delay` and `n_w` are
-maxima over the connections *sourcing* it.
+maxima over the connections *sourcing* it, and `max_delay` is in turn a maximum over each
+connection's **support**: the delay of a pair carrying no weight sizes nothing. That matters
+most for the ordinary tractography pairing of a dense `lengths` matrix with a sparse `$W^c$`
+(§4.8), where the longest tract in the matrix need not be a tract anything travels along.
 
 **The gather.** Target `T` fires at tick `n` and wants `S` at `n - $\tau_{ij}$`. Measured in
 `S`'s own samples that is
@@ -404,8 +420,12 @@ source step, since then a source sample always lies between `n - $\tau_{ij}$` an
 phases are static, and so, for these two bridges, are the delays, so `configure()` can decide
 this and reject the unsafe combination rather than silently degrading to `floor`.
 
-A dense delayed gather is `take_along_axis` over the prologue's index matrix, `O(N²)` per
-connection per step, which is fine at whole-brain `N`.
+A dense delayed gather is `take_along_axis` over the prologue's index matrix followed by a
+reduction over the source axis, `$O(n_{tgt} n_{src})$` per connection per step, which is fine at
+whole-brain `N`. It is a gather and not a matrix product, and unavoidably so: every entry reads
+the buffer at a different tick, so `$W^c$` cannot be contracted against any single history
+slice. That is the fact §4.8 works within — sparsity shrinks the gather, it does not turn it
+into an SpMV.
 
 ### 4.5 Noise and randomness
 
@@ -510,6 +530,106 @@ ragged. `res['cortex'][0]` is a `Series` with `.time` and `.data` of shape
 position. `res.final_state` carries state, history and keys, and can be passed back as
 `simulate(state=...)` to continue a run or to reuse one warm-up across a sweep.
 
+### 4.8 Sparse connectivity
+
+A whole-brain connectome is usually mostly empty — a density of a percent or less is ordinary
+once tractography output is thresholded. A connection may therefore be given a sparse `$W^c$`,
+and the runtime then does work proportional to the number of edges rather than to
+`$n_{tgt} n_{src}$`.
+
+The mathematics does not change. `$\sum_{j \in S(c)}$` over a `$w^c_{ij}$` that is zero for most
+`$j$` is the same sum either way, so `modeling.md` needs no amendment and none of §4.1–§4.7
+acquires a case. What changes is one gather and the arrays feeding it.
+
+**Vocabulary.** An **edge** is a stored entry of `$W^c$` — a link between two nodes, not to be
+confused with a `Connection`, which is one whole `$W^c$`. `nnz` is how many edges a connection
+holds, and `K` is its **fan-in width**, the largest number of edges arriving at any one target
+node. All three are code-level names with no counterpart in `modeling.md`'s notation, by the
+paragraph above.
+
+**What it buys, in order.** Not arithmetic. The delayed gather is memory-bound (§4.4), so the
+saving tracks density fairly directly rather than disappearing behind throughput — but the first
+thing sparsity buys is that the model fits at all. Per connection, `Params.delays`,
+`Params.weights` and each of the prologue's per-phase offset matrices go from
+`$n_{tgt} n_{src}$` entries to `nnz`: at `$N = 10^4$` and a percent of density that is hundreds
+of megabytes against single-digit megabytes, per connection, before the loop has run once. The
+history buffer is untouched — it is indexed by node, never by edge — so the one structure here
+that carries state is unaffected, and so are the windowed-mean buffers derived from it.
+
+**The layout is fan-in-major.** `cols`, the prologue's offsets, and the weights are each
+`(n_tgt, K)`, every target row padded out to `K` with zero-weight edges pointing at a valid
+column — the ELLPACK layout. The scan body is then `take_along_axis` over a `(n_tgt, K)` index
+followed by a `sum` over `K`: the dense kernel of §4.4 with `$n_{src}$` replaced by `K`. Two
+consequences, the second being the reason for the choice:
+
+- **No scatter.** The alternative, an edge list plus `segment_sum` over a flat edge axis, buys
+  tighter packing with a scatter-add — slower on GPU, and it makes the order of the coupling sum
+  a property of the runtime rather than of the layout.
+- **One kernel, not two.** Dense is the case `K = $n_{src}$` with `cols` the identity, so the
+  coupling kernel is written once, as *gather `(n_tgt, K)`, reduce over `K`*, with `cols` an
+  optional index that the dense path omits; a `Plan` flag picks the specialization. This is a
+  claim about the code before it is one about performance. The dense and sparse paths must not
+  become two implementations that drift, and this layout is what keeps them one — which is also
+  why §7 settles the kernel's shape in M1, long before the sparse layout arrives.
+
+The cost of a fan-in-major layout is fan-in variance, and connectomes have hubs: one target with
+fan-in 5000 against a mean of 100 pads fiftyfold. `configure()` therefore reports the padding
+ratio `$n_{tgt} K / \mathrm{nnz}$` and warns past a threshold, naming the target node that sets
+`K`. The standard remedy — a hybrid, fan-in-major for the first `K_0` edges of a row and an edge
+list for the overflow — is deliberately not built: it is a second gather in the body, and
+whether it pays for itself is a question for measurement on a real connectome rather than for
+this document.
+
+**`nnz` is a shape; the pattern is not.** Only the *shape* of a gather must be static; its
+indices may be traced. So `nnz` and `K` sit in `Plan` as Python integers while `cols` is an
+integer leaf of `Params`, and swapping one connectome for another of the same `nnz` recompiles
+nothing — a sweep over subjects, or over thresholding levels, is one compilation and one `vmap`.
+This is §4.4's rule about delays reaching a second quantity that looks structural and is not:
+`nnz` is to a pattern what the horizon is to the delays. It carries the same consequence, too.
+The bound must be **declared rather than discovered**, hence `max_nnz=` on the connection,
+defaulting to the `nnz` present at configure time; padding to it is by explicit zero-weight
+edges; and the check that a pattern fits runs on the host on every non-traced `simulate()`,
+while under `vmap` the declared bound is again the only protection.
+
+**The support is the stored pattern, explicit zeros included.** Dropping a stored zero would
+change `nnz`, hence a shape, hence the compilation — and a user sweeping a weight up from zero
+needs the edge to be there before it is nonzero. *Stored* therefore means *present*. A sparse
+`$W^c$` is canonicalized on the host (duplicate entries summed, indices sorted by column within
+a row) but never pruned; canonical order is what makes the plan deterministic and what makes
+permuting the input triples a bitwise no-op (§6).
+
+`lengths` and `delays` are read **on `$W^c$`'s support**, which is what tightens the horizon in
+§4.4. A dense `lengths` with a sparse `$W^c$` is the common case and is fine. Two sparse
+matrices must agree, or `lengths`' support must contain `$W^c$`'s; anything else is a
+`ConfigurationError` rather than an implied zero delay.
+
+**Nothing switches silently.** A dense matrix gets the dense path, a sparse one the sparse path,
+and `configure()` does not measure a density and choose. Choosing would make performance
+unpredictable from the script, and — because the two paths reduce in different orders — would
+make results depend on where a threshold sat. Same reasoning as `bridge=` being mandatory rather
+than inferred.
+
+**Reducing the buffer ahead of the gather.** `$\pi^c_{src}$` is linear and commutes with the
+resampling (`modeling.md`, §Bridging), so a source's observables can be reduced to one scalar
+per node *once per source step*, and the gather then moves `$d_o$` times less data. Dense, that
+is a modest saving beside the index traffic; sparse, the gather is most of the cost, so it
+scales the whole win by `$d_o$`. The reduced signal depends only on the source and
+`$\pi^c_{src}$`, so it is a derived ring buffer per (source subnetwork, distinct
+`$\pi^c_{src}$`) — keyed exactly as §4.4's windowed-mean buffer is keyed by (source, `$T_w$`),
+and composing with it rather than competing.
+
+**What it forecloses.** `grad` with respect to `$W^c$` now lives on the support: the pattern is
+structural, so there is no gradient off it. That is the right semantics for a fixed connectome
+and the wrong one for learning a connectome from scratch — which remains available, at dense
+cost, by passing a dense matrix.
+
+**Delay bucketing stays out.** The standard alternative to a per-edge gather in a delayed
+network is to group edges by delay tick and do one sparse matrix–vector product per distinct
+delay against a single history slice. Sparsity does not decide this; §4.4 does. The buckets are
+a function of `$D^c$`, which is dynamic, so they cannot be built at configure time. They could
+be for the `ceil`/`nearest` connections that keep static delays, and that is not enough of the
+design to justify a third gather.
+
 ---
 
 ## 5. Simulation loop
@@ -557,7 +677,8 @@ bridge weights (§4.4). Once per call, so it is invisible next to the loop.
 **One subnetwork step**, computing `$x_{k+1}$` from `$x_k$`:
 
 ```
-1  gather delayed source observables (bridge applied) for each connection
+1  gather delayed source observables (bridge applied) for each connection,
+     one (n_tgt, K) gather per connection with K = n_src on the dense path (§4.8)
 2  pre-coupling, weights, sum over couplings per input port
 3  h_post per port; then input noise (discrete-time only)
 4  step: x <- stepper(dynamics, x, theta, u_of, dt, key); state noise enters here
@@ -616,6 +737,17 @@ Documented, not solved, in v1.
   degrades the order exactly as an inter-subnetwork one does. Keeping this separate from the
   test above is the point: the first is a correctness check that must hold bitwise, this one is
   an accuracy measurement that must not.
+- **Sparse connectivity.** Three bitwise assertions pin it. A sparse connection at full
+  density — every entry stored, so `K = $n_{src}$` and the columns are the identity — equals the
+  dense path exactly, which is the assertion that §4.8 is one algorithm and not two. The
+  per-edge gather offsets equal the dense offset matrix restricted to the support: integer
+  arithmetic, and where a multi-rate off-by-one would surface. And permuting the input
+  `(row, col, value)` triples changes nothing, which is what the host-side canonicalization is
+  for. Two further comparisons are *not* bitwise and must not be written as though they were:
+  dense against sparse on a genuinely sparse pattern, and a pattern padded to a larger
+  `max_nnz` against the unpadded one — a different `K` is a different reduction tree, so both
+  are round-off measurements. Separately, and exactly: the horizon is a maximum over the
+  support, so a long tract carrying no weight does not enlarge the buffer.
 - **Order independence.** Permuting the subnetwork list changes nothing, bitwise — with noise
   on, which is the case that actually tests the key derivation of §4.5.
 - **Bridges.** At the default `$T_w = \Delta_{tgt}$`, `mean` windows tile the source samples
@@ -645,12 +777,18 @@ Documented, not solved, in v1.
 | Stage | Content |
 | --- | --- |
 | M0 | `timegrid`, model protocols, linear + Wilson–Cowan models, Euler/Heun, one subnetwork, no delays, raw monitor, `Result` |
-| M1 | observable ring buffers, intra-subnetwork delays through the runtime prologue (§4.4), `Connection` and `Coupling` with `Direct`, port config (`h_post`), `TemporalAverage` |
+| M1 | observable ring buffers, intra-subnetwork delays through the runtime prologue (§4.4), `Connection` and `Coupling` with `Direct`, the coupling kernel in its `(n_tgt, K)` form (§4.8) at `K = n_src`, port config (`h_post`), `TemporalAverage` |
 | M2 | state noise, stochastic steppers, PRNG threading |
 | M3 | several subnetworks at a **common** rate; `Network.connect`; order-independence and zero-lag tests |
 | M4 | multi-rate schedule, superstep, all bridges, windowed-mean buffers |
 | M5 | discrete-time and ANN models: `DiscreteModel`, RSSM loader, input noise, warm-up-based latent init |
 | M6 | BOLD monitor, further couplings, `simulate(parameters=...)`, velocity sweeps and delay gradients, `grad`/`vmap` hardening |
+| M7 | sparse connectivity (§4.8): canonicalization, the fan-in layout and its padding, `max_nnz`, support-restricted horizon, `$\pi^c_{src}$`-reduced source buffers |
 
 M0–M3 give a usable single-rate simulator and should have a solid test suite before M4, which
 is where the actual novelty — and most of the risk — sits.
+
+M7 is last without being a risk to anything before it, because M1 has already fixed the shape of
+the coupling kernel for both paths (§4.8): M7 supplies a layout and the host-side machinery
+around it, not a second gather. The ordering is deliberate in the other direction too — the
+bitwise dense-versus-sparse test of §6 needs the dense path to be trustworthy first.
