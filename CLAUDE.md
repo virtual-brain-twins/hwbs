@@ -110,7 +110,10 @@ x64 matters: at float32 the convergence tests measure the floor, not the method.
 
 ## Current state
 
-Design stage complete; **implementation has not started**. `src/hwbs/` is a stub.
-Work proceeds by the stages in [design.md §7](docs/design.md), M0 first. M0–M3 give a usable
+**M0 is implemented**: `timegrid`, model protocols, `Linear` and `WilsonCowan`, Euler/Heun,
+one subnetwork, no delays, `Raw` monitors, `Result`, plus warm-up and `state=` continuation.
+Features of later stages are rejected explicitly (`NotImplementedError`) rather than absent
+silently: several subnetworks, discrete-time models, non-raw monitors.
+Work proceeds by the stages in [design.md §7](docs/design.md); M1 is next. M0–M3 give a usable
 single-rate simulator and should have a solid test suite before M4, which carries the real
 novelty and most of the risk.

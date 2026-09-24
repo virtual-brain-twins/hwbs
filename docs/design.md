@@ -109,8 +109,8 @@ plotting, multi-device sharding.
   subnetwork and harvested when the `Network` is built — a subnetwork is fully specifiable
   before any network exists. A subnetwork belongs to exactly one network.
 - Validation is eager wherever a single object suffices (port names at `connect` and
-  `set_monitors`, shapes at assignment); the rest happens at `configure()`. Errors quote
-  user-facing names.
+  `set_monitors`, shapes at assignment, every parameter supplied or defaulted when the
+  `Subnetwork` is built); the rest happens at `configure()`. Errors quote user-facing names.
 
 **Checked at `configure()`:** subnetwork names unique — `Result` indexing and the PRNG key
 derivation (§4.5) both rest on it; every `$\Delta$` an integer multiple of the smallest, and the
@@ -122,8 +122,7 @@ subnetwork `$\Delta$`, and its `align` lookahead a multiple of `$\Delta$` within
 `$[0, T_{mon}]$`; `T` and `warmup` integer multiples of the superstep, and `T` an integer
 multiple of every monitor `dt`; weight and delay matrix shapes `$(n_{tgt}, n_{src})$`, and for
 a sparse `$W^c$` its edge count within the declared `max_nnz` and its support contained in that
-of `lengths` / `delays` (§4.8); every
-parameter supplied or defaulted; input noise only on discrete-time models; state noise named by a port
+of `lengths` / `delays` (§4.8); input noise only on discrete-time models; state noise named by a port
 only where that port enters its state equation additively; noise implies a stochastic stepper;
 `ref_port` present iff the coupling has `needs_target`; identity `$h^m_{post}$` on ports with
 no couplings; initial state and any explicit history matching the model and the computed
@@ -136,8 +135,8 @@ horizon.
 ```
 src/hwbs/
   __init__.py        public API
-  typing.py          Array, Key, PortName, Time, Theta, Params aliases
-  errors.py          ConfigurationError, PortError, RateError
+  typing.py          Array, ArrayLike, Key, PortName, Time, Theta aliases
+  errors.py          ConfigurationError, PortError, RateError; ParameterRangeWarning
   timegrid.py        ms convention; dt as Fraction; base tick = min dt; multiples, lcm
 
   models/
@@ -175,7 +174,7 @@ src/hwbs/
     network.py       Network; connect(); configure(); simulate()
     schedule.py      multi-rate schedule; superstep construction
     compile.py       spec -> Plan + Params
-    plan.py          frozen Plan dataclasses
+    plan.py          frozen Plan dataclasses; the Params pytree
 
   runtime/
     state.py         SimState pytree; initial conditions, history, warm-up
@@ -522,7 +521,9 @@ monitors: they keep running and their state keeps integrating, so a stateful mon
 difference between the first minute being hemodynamic settling and being signal. Warm-up is a
 second scan, of its own statically known length, carrying the whole `SimState` — monitor states
 included — but allocating no output arrays; that length is why `warmup` keys the plan alongside
-`T` (§2).
+`T` (§2). The two scans are separate jitted functions, each static only in its own length, so
+changing the warm-up alone never recompiles the recording scan: a continuation
+`simulate(state=..., T)` reuses the compilation of an earlier `simulate(init=..., T, warmup=W)`.
 
 `simulate()` returns a `Result`: monitors differ in rate and channel count, so the output is
 ragged. `res['cortex'][0]` is a `Series` with `.time` and `.data` of shape

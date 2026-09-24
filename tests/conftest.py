@@ -25,3 +25,13 @@ def rng():
 def key():
     """Seeded JAX key, for anything that draws inside a simulation."""
     return jax.random.key(0)
+
+
+@pytest.fixture
+def rtol():
+    """Round-off tolerance for a handful of floating-point operations at the active precision.
+
+    For checks that must hold up to round-off and nothing more -- not for accuracy
+    measurements, which carry their own tolerances.
+    """
+    return 1e-12 if jax.config.read("jax_enable_x64") else 1e-5

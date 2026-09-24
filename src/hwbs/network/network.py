@@ -1,0 +1,113 @@
+"""The Network: configure() and simulate()."""
+
+from collections.abc import Mapping, Sequence
+from fractions import Fraction
+
+from hwbs import timegrid
+from hwbs.errors import ConfigurationError
+from hwbs.network.compile import compile_network, complete
+from hwbs.network.plan import NetworkPlan, Params, Plan
+from hwbs.network.subnetwork import Subnetwork
+from hwbs.result import Result, Series
+from hwbs.runtime import loop
+from hwbs.runtime.state import InitSpec, SimState, check_state, initial_state
+from hwbs.typing import Time
+
+
+class Network:
+    """A whole network, composed of one or more subnetworks."""
+
+    def __init__(self, subnetworks: Sequence[Subnetwork]) -> None:
+        subnets = tuple(subnetworks)
+        if not subnets:
+            raise ConfigurationError("a network needs at least one subnetwork")
+        for s in subnets:
+            if not isinstance(s, Subnetwork):
+                raise TypeError(f"expected Subnetwork, got {type(s).__name__}")
+            if sum(t is s for t in subnets) > 1:
+                raise ConfigurationError(f"subnetwork '{s.name}' is listed more than once")
+            if s._network is not None:
+                raise ConfigurationError(
+                    f"subnetwork '{s.name}' already belongs to another network"
+                )
+        for s in subnets:
+            s._network = self
+        self._subnets = subnets
+        self._structure: tuple[tuple[int, ...], NetworkPlan, Params] | None = None
+        self._plans: dict[tuple[Fraction, Fraction], Plan] = {}
+
+    @property
+    def subnetworks(self) -> tuple[Subnetwork, ...]:
+        return self._subnets
+
+    def configure(self, T: Time | None = None, warmup: Time | None = None) -> None:
+        """Validate the network and build its plan. Optional: `simulate()` calls it.
+
+        Without `T` this is the structural part: names resolved, shapes checked, schedule
+        built. With `T` (and `warmup`), the run lengths are fixed as well -- as `simulate()`
+        would with the same values, only earlier.
+        """
+        if T is None:
+            if warmup is not None:
+                raise ConfigurationError("warmup= is given without T=")
+            self._configure_structure()
+        else:
+            self._plan(T, warmup)
+
+    def simulate(
+        self,
+        *,
+        T: Time,
+        init: Mapping[str, InitSpec] | None = None,
+        state: SimState | None = None,
+        warmup: Time | None = None,
+    ) -> Result:
+        """Run for `T` ms, after `warmup` ms whose output is discarded.
+
+        Exactly one of `init` (initial conditions by subnetwork name) and `state` (the
+        `final_state` of an earlier result, to continue it) is given.
+        """
+        if (init is None) == (state is None):
+            raise ConfigurationError("give exactly one of init= and state=")
+        plan = self._plan(T, warmup)
+        _, net, params = self._configure_structure()
+
+        if init is not None:
+            start = initial_state(net, init)
+        else:
+            assert state is not None
+            start = check_state(net, state)
+
+        if plan.n_warmup:
+            start = loop.advance(net, plan.n_warmup, params, start)
+        final, outputs = loop.record(net, plan.run, params, start)
+
+        series = {
+            sp.name: tuple(
+                Series(time=timegrid.grid_times(n, sp.dt), data=data)
+                for n, data in zip(n_samples, outputs[sp.name], strict=True)
+            )
+            for sp, n_samples in zip(net.subnets, plan.run.n_samples, strict=True)
+        }
+        return Result(series, final)
+
+    def _configure_structure(self) -> tuple[tuple[int, ...], NetworkPlan, Params]:
+        revisions = tuple(s._revision for s in self._subnets)
+        if self._structure is None or self._structure[0] != revisions:
+            net, params = compile_network(self._subnets)
+            self._structure = (revisions, net, params)
+            self._plans.clear()
+        return self._structure
+
+    def _plan(self, T: Time, warmup: Time | None) -> Plan:
+        _, net, _ = self._configure_structure()
+        key = (
+            timegrid.as_time(T, "T"),
+            timegrid.as_time(0 if warmup is None else warmup, "warmup", allow_zero=True),
+        )
+        if key not in self._plans:
+            self._plans[key] = complete(net, *key)
+        return self._plans[key]
+
+    def __repr__(self) -> str:
+        return f"Network([{', '.join(repr(s.name) for s in self._subnets)}])"
