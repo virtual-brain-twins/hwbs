@@ -1,20 +1,24 @@
 """The Subnetwork spec (design.md §4.2)."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from fractions import Fraction
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 import numpy as np
 
-from hwbs.errors import ConfigurationError
+from hwbs.connectivity.connection import Connection
+from hwbs.connectivity.coupling import Coupling
+from hwbs.connectivity.select import Reduction
+from hwbs.errors import ConfigurationError, PortError
 from hwbs.integrate import STEPPERS
 from hwbs.models.base import ContinuousModel, DiscreteModel, validate_model
 from hwbs.models.params import resolve_parameters
 from hwbs.monitors import select
-from hwbs.monitors.temporal import TemporalAverage
+from hwbs.monitors.temporal import TemporalAverage, resolve_timing
+from hwbs.ports import Post, PostFn, resolve_post
 from hwbs.timegrid import as_time
-from hwbs.typing import ArrayLike, Time
+from hwbs.typing import ArrayLike, PortName, Time
 
 if TYPE_CHECKING:
     from hwbs.network.network import Network
@@ -62,6 +66,8 @@ class Subnetwork:
         self._dt: Fraction = as_time(dt, f"dt of {where}")
         self._parameters = resolve_parameters(model.param_spec, parameters or {}, self._size, where)
         self._monitors: tuple[TemporalAverage, ...] = ()
+        self._connections: list[Connection] = []
+        self._posts: dict[PortName, PostFn | None] = {}
         self._network: Network | None = None
         # Bumped by every mutation, so a network knows when its cached plan is stale.
         self._revision = 0
@@ -100,21 +106,88 @@ class Subnetwork:
     def n_monitors(self) -> int:
         return len(self._monitors)
 
+    @property
+    def connections(self) -> tuple[Connection, ...]:
+        """The connections declared through this subnetwork, in declaration order."""
+        return tuple(self._connections)
+
+    @property
+    def posts(self) -> Mapping[PortName, PostFn | None]:
+        """h_post of each input port set with `set_post`; None is the identity."""
+        return MappingProxyType(self._posts)
+
     def set_monitors(self, *monitors: TemporalAverage) -> None:
-        """Replace the monitor list. Port names are resolved against the model here."""
+        """Replace the monitor list. Port names and time steps are checked here."""
         for k, monitor in enumerate(monitors):
             if not isinstance(monitor, TemporalAverage):
                 raise TypeError(
                     f"subnetwork '{self._name}': monitor {k} is a {type(monitor).__name__}, "
                     "not a monitor"
                 )
-            select.resolve(
-                monitor.ports,
-                monitor.reduce_ports,
-                self._model.output_ports,
-                f"monitor {k} of subnetwork '{self._name}'",
-            )
+            where = f"monitor {k} of subnetwork '{self._name}'"
+            select.resolve(monitor.ports, monitor.reduce_ports, self._model.output_ports, where)
+            resolve_timing(monitor, self._dt, where)
         self._monitors = tuple(monitors)
+        self._revision += 1
+
+    def add_intra_connections(
+        self,
+        *,
+        weights: ArrayLike,
+        source: PortName | Sequence[PortName],
+        target: PortName,
+        reduce_ports: Reduction | None = None,
+        coupling: Coupling | None = None,
+        ref_port: PortName | None = None,
+        delays: ArrayLike | None = None,
+        lengths: ArrayLike | None = None,
+        velocity: float | None = None,
+        max_delay: Time | None = None,
+        min_velocity: float | None = None,
+        bridge: str | None = None,
+        window: Time | None = None,
+        max_nnz: int | None = None,
+    ) -> None:
+        """Connect this subnetwork's nodes among themselves, `weights[to, from]`.
+
+        `source` names the output port(s) read, `target` the input port driven. With several
+        source ports, `reduce_ports` ('sum', 'mean' or coefficients) is required. Delays are
+        `delays=` in ms, or `lengths=` in mm with a `velocity=` in mm/ms; see `Connection`.
+        """
+        label = f"intra-connection {len(self._connections)} of subnetwork '{self._name}'"
+        connection = Connection(
+            source=(self, source),
+            target=(self, target),
+            weights=weights,
+            label=label,
+            lengths=lengths,
+            velocity=velocity,
+            delays=delays,
+            reduce_ports=reduce_ports,
+            coupling=coupling,
+            ref_port=ref_port,
+            bridge=bridge,
+            window=window,
+            max_delay=max_delay,
+            min_velocity=min_velocity,
+            max_nnz=max_nnz,
+        )
+        self._connections.append(connection)
+        self._revision += 1
+
+    def set_post(self, port: PortName, post: Post) -> None:
+        """Set h_post of an input port: 'identity', 'tanh', 'sigmoid', 'relu', or a function.
+
+        It is applied once to the sum of every coupling targeting the port, elementwise over
+        the nodes. A function must be hashable, as functions are; it is part of the compiled
+        plan.
+        """
+        where = f"subnetwork '{self._name}'"
+        if port not in self._model.input_ports:
+            raise PortError(
+                f"{where}: '{port}' not among the input ports {list(self._model.input_ports)}"
+            )
+        self._posts[port] = resolve_post(post, f"{where}, port '{port}'")
         self._revision += 1
 
     def __repr__(self) -> str:

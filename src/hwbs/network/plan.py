@@ -8,12 +8,14 @@ recompiling.
 
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import jax
 
+from hwbs.connectivity.coupling import Coupling
+from hwbs.connectivity.select import PortSelection
 from hwbs.integrate import Stepper
-from hwbs.monitors.select import PortSelection
+from hwbs.ports import PostFn
 from hwbs.typing import Array
 
 if TYPE_CHECKING:
@@ -23,6 +25,35 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class MonitorPlan:
     selection: PortSelection
+    dt: Fraction  # emit interval, ms
+    n_dt: int  # steps of the subnetwork per emitted sample
+    n_window: int  # steps averaged into each sample
+    n_ahead: int  # lookahead T+_mon, in steps
+    step: Fraction  # the subnetwork's dt, ms
+
+    @property
+    def ahead(self) -> Fraction:
+        """The lookahead in ms: a sample is labelled this much before the step completing it."""
+        return self.n_ahead * self.step
+
+    @property
+    def accumulates(self) -> bool:
+        """Windows tile the run exactly and look nowhere else, so no ring is needed."""
+        return self.n_window == self.n_dt and self.n_ahead == 0
+
+
+@dataclass(frozen=True)
+class ConnectionPlan:
+    label: str  # for messages
+    source: str  # subnetwork names
+    target: str
+    selection: PortSelection  # pi_src
+    port: int  # the target input port
+    reference: PortSelection | None  # pi_tgt, iff the coupling needs_target
+    coupling: Coupling
+    bridge: str
+    # Which of the delay leaves `ConnectionParams` carries; 'none' reads the newest sample.
+    delays: Literal["none", "delays", "lengths"]
 
 
 @dataclass(frozen=True)
@@ -34,6 +65,9 @@ class SubnetPlan:
     dynamics: "NodeBatched"
     stepper: Stepper
     monitors: tuple[MonitorPlan, ...]
+    posts: tuple[PostFn | None, ...]  # h_post per input port; None is the identity
+    incoming: tuple[int, ...]  # indices into NetworkPlan.connections of those targeting it
+    horizon: int  # history entries; 0 when no connection reads this subnetwork
 
     @property
     def n_state(self) -> int:
@@ -43,6 +77,10 @@ class SubnetPlan:
     def n_inputs(self) -> int:
         return len(self.dynamics.model.input_ports)
 
+    @property
+    def n_outputs(self) -> int:
+        return len(self.dynamics.model.output_ports)
+
 
 @dataclass(frozen=True)
 class NetworkPlan:
@@ -51,10 +89,14 @@ class NetworkPlan:
     dt_base: Fraction
     superstep: int  # L, in base ticks
     subnets: tuple[SubnetPlan, ...]  # in declaration order, which is the order of `Result`
+    connections: tuple[ConnectionPlan, ...]
 
     @property
     def superstep_ms(self) -> Fraction:
         return self.dt_base * self.superstep
+
+    def subnet(self, name: str) -> SubnetPlan:
+        return next(sp for sp in self.subnets if sp.name == name)
 
 
 @dataclass(frozen=True)
@@ -86,5 +128,18 @@ class SubnetParams:
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True)
+class ConnectionParams:
+    """W^c and D^c. The delays are dynamic: everything derived from them is computed in the
+    prologue, so sweeping them recompiles nothing (design.md §4.4)."""
+
+    weights: Array  # (n_tgt, n_src)
+    delays: Array | None  # tau in base ticks, (n_tgt, n_src); with delays=
+    lengths: Array | None  # mm, (n_tgt, n_src); with lengths=
+    velocity: Array | None  # mm/ms, scalar; with lengths=
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True)
 class Params:
     subnets: dict[str, SubnetParams]  # by subnetwork name
+    connections: tuple[ConnectionParams, ...]  # aligned with NetworkPlan.connections

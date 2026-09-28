@@ -1,6 +1,7 @@
 """hwbs — whole-brain simulations with heterogeneous models."""
 
 from hwbs import models, monitors
+from hwbs.connectivity import coupling
 from hwbs.errors import ConfigurationError, ParameterRangeWarning, PortError, RateError
 from hwbs.models import ContinuousModel, DiscreteModel, ParamSpec
 from hwbs.network import Network, Subnetwork
@@ -18,6 +19,7 @@ __all__ = [
     "Result",
     "Series",
     "Subnetwork",
+    "coupling",
     "models",
     "monitors",
 ]

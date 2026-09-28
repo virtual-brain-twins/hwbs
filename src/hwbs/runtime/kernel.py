@@ -4,14 +4,68 @@ from collections.abc import Mapping
 
 import jax.numpy as jnp
 
-from hwbs.network.plan import SubnetPlan
-from hwbs.typing import Array
+from hwbs import ports
+from hwbs.connectivity import history, select
+from hwbs.network.plan import NetworkPlan, Params, SubnetPlan
+from hwbs.runtime.prologue import Offsets
+from hwbs.runtime.state import SubnetState
+from hwbs.typing import Array, Theta
 
 
-def step_subnetwork(sp: SubnetPlan, theta: Mapping[str, Array], x: Array) -> tuple[Array, Array]:
-    """x_k -> (x_{k+1}, y_{k+1}) for every node of one subnetwork."""
-    # With no connections every port is unconnected, and an unconnected port keeps the
-    # identity h_post (design.md §4.2), so the input is exactly zero.
-    u = jnp.zeros((sp.size, sp.n_inputs), dtype=x.dtype)
+def step_subnetwork(
+    plan: NetworkPlan,
+    sp: SubnetPlan,
+    params: Params,
+    offsets: Offsets,
+    incoming: Mapping[str, SubnetState],
+    tick: Array,
+    phase: int,
+) -> tuple[Array, Array]:
+    """x_k -> (x_{k+1}, y_{k+1}) for every node of one subnetwork, firing at `tick`.
+
+    `incoming` is the state every subnetwork firing on this tick reads; `phase` is the tick's
+    static position within the superstep.
+    """
+    theta = params.subnets[sp.name].theta
+    x = incoming[sp.name].x
+    u = _input(plan, sp, params, offsets, incoming, tick, phase, x, theta)
     x_next = sp.stepper(sp.dynamics.dfun, x, theta, lambda s: u, float(sp.dt), None)
     return x_next, sp.dynamics.observe(x_next, theta)
+
+
+def _input(
+    plan: NetworkPlan,
+    sp: SubnetPlan,
+    params: Params,
+    offsets: Offsets,
+    incoming: Mapping[str, SubnetState],
+    tick: Array,
+    phase: int,
+    x: Array,
+    theta: Theta,
+) -> Array:
+    """The input u of every node: couplings summed per port, then h_post. Computed once per
+    step and held across the stepper's stages."""
+    columns: list[Array | None] = [None] * sp.n_inputs
+    y_now = None
+    for c in sp.incoming:
+        cp = plan.connections[c]
+        weights = params.connections[c].weights
+        m_src = plan.subnet(cp.source).ticks
+        buffer = incoming[cp.source].history
+        assert buffer is not None, f"{cp.label}: the source keeps no history"
+
+        newest = history.newest_sample(tick, m_src)
+        src = history.gather(buffer, newest, offsets[c][phase % m_src], cp.selection)
+        src = jnp.broadcast_to(src, weights.shape)
+        tgt = None
+        if cp.reference is not None:
+            # The target's own current value needs no history: its incoming state is x(t).
+            if y_now is None:
+                y_now = sp.dynamics.observe(x, theta)
+            tgt = select.apply(cp.reference, y_now)
+        contribution = jnp.sum(weights * cp.coupling.pre(src, tgt), axis=-1)
+
+        column = columns[cp.port]
+        columns[cp.port] = contribution if column is None else column + contribution
+    return ports.inputs(columns, sp.posts, x)

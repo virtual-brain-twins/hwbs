@@ -110,16 +110,17 @@ plotting, multi-device sharding.
   before any network exists. A subnetwork belongs to exactly one network.
 - Validation is eager wherever a single object suffices (port names at `connect` and
   `set_monitors`, shapes at assignment, every parameter supplied or defaulted when the
-  `Subnetwork` is built); the rest happens at `configure()`. Errors quote user-facing names.
+  `Subnetwork` is built, a monitor's `dt`, `window` and `align` against the subnetwork
+  `$\Delta$` at `set_monitors`, a connection's delays against its own `max_delay` when it is
+  declared); the rest happens at `configure()`. Errors quote user-facing names.
 
 **Checked at `configure()`:** subnetwork names unique — `Result` indexing and the PRNG key
 derivation (§4.5) both rest on it; every `$\Delta$` an integer multiple of the smallest, and the
 resulting superstep within the unroll limit (§5);
 `bridge` given whenever source and target rates differ; `ceil`/`nearest` used only with static
 delays, and never resolving past the reader's current tick (§4.4); every delay within the
-declared `max_delay` of its connection; monitor `dt` and `window` integer multiples of the
-subnetwork `$\Delta$`, and its `align` lookahead a multiple of `$\Delta$` within
-`$[0, T_{mon}]$`; `T` and `warmup` integer multiples of the superstep, and `T` an integer
+declared `max_delay` of its connection (again, for delays supplied after declaration);
+`T` and `warmup` integer multiples of the superstep, and `T` an integer
 multiple of every monitor `dt`; weight and delay matrix shapes `$(n_{tgt}, n_{src})$`, and for
 a sparse `$W^c$` its edge count within the declared `max_nnz` and its support contained in that
 of `lengths` / `delays` (§4.8); input noise only on discrete-time models; state noise named by a port
@@ -260,6 +261,11 @@ otherwise. This is what lets the runtime apply post unconditionally: with identi
 needed. Any other post would silently inject the constant `$h^m_{post}(0)$`. Input noise on
 such a port is fine and is not a special case: it drives the model with noise alone.
 
+`set_post(port, post)` takes `'identity'`, `'tanh'`, `'sigmoid'` or `'relu'`, or a function. The
+function receives the port's summed input for all nodes, `(n_nodes,)`, and must act
+elementwise — `configure()` checks the shape it returns. It is part of the static plan, so it is
+hashed by identity, as functions are.
+
 ### 4.3 Connections and coupling
 
 ```python
@@ -302,6 +308,12 @@ class Coupling(Protocol):
     def pre(self, src: Array, tgt: Array | None) -> Array: ...   # post-pi, one value per node
 ```
 
+`pre` acts elementwise, with broadcasting: `src` is the delayed, `$\pi^c_{src}$`-reduced value of
+every (target, source) pair, `(n_tgt, K)` (§4.8), `tgt` is `$\pi^c_{tgt}$` of the target's
+current observables, `(n_tgt, 1)`, or `None`, and the result is `(n_tgt, K)`, which the weights
+multiply before the sum over `K`. A coupling sits in the static plan, so it must be hashable — a
+frozen dataclass is the natural spelling.
+
 The binary signature is adopted now because it is public API and expensive to change later;
 v1 ships only `Direct` (`(src, tgt) -> src`, `needs_target = False`). `Difference`, `Kuramoto`,
 `Sigmoidal` and conductance-style couplings all fit the same signature. `$h^m_{post}$` is
@@ -325,8 +337,18 @@ float, because a delay need not land on a grid point — that is exactly what `l
 interpolates across and what makes a gradient with respect to conduction velocity meaningful.
 Past that conversion, milliseconds do not reappear until the results are labelled.
 
+The conversion reads a delay the way §5 reads a time step: as the decimal it looks like. Dividing
+by the exact `Fraction` is not enough on its own, because the float is already off the decimal —
+`0.07` ms against a `0.01` ms tick is `7.000000000000001` ticks, and every bridge that rounds `q`
+up would read one sample too far back. So a tick count within a few ulp of an integer
+(`SNAP_ULPS` in `connectivity/delays.py`) is taken to be that integer. The rule is applied on the
+host for `delays=` and in the prologue for `lengths` / `velocity`, at the working precision there;
+in the prologue the correction is held constant under differentiation, so snapping never zeroes a
+delay's derivative.
+
 **The history buffer.** Each subnetwork keeps one ring buffer of **observables**,
-`(horizon, n_nodes, d_o)`, plus a write pointer; states are never buffered. `S` writes one
+`(horizon, n_nodes, d_o)`; states are never buffered, and nothing but the observables is
+stored — not even a write pointer, which the tick counter gives. `S` writes one
 entry every `m_S` ticks: the observable at the endpoint of the step it has just taken.
 
 The buffer is addressed **by absolute tick, never by recency** — the entry for tick `n` sits in
@@ -336,6 +358,8 @@ becomes "count backwards from now", which is where off-by-ones live. It also mak
 otherwise-alarming fact ordinary: a slow subnetwork's newest entry is for a tick up to
 `m_S - 1` ahead of the current one, because it wrote the endpoint of a step it has already
 taken. That is the look-ahead entry `linear` interpolates against.
+
+A subnetwork no connection reads keeps no buffer at all.
 
 `horizon = ceil(max_delay / $\Delta$) + n_w + 2`, counted in *this subnetwork's own samples*
 rather than in ticks: `n_w` for the averaging window, one entry for the look-ahead, and one of
@@ -479,8 +503,12 @@ also accepted. The count is `n_window` either way — a half-open interval of le
 `$n \Delta$` holds exactly `n` grid points wherever it is placed.
 
 Implementation: a ring buffer of the last `n_window` reduced samples per monitor, degenerating
-to a plain accumulator when `window == dt` and `align` is causal. A lookahead does not enlarge
-it and defers nothing: no stage of the pipeline is acausal, so a window is emitted on the tick
+to a plain accumulator when `window == dt` and `align` is causal. The ring is part of
+`SimState` and addressed like the history, by absolute sample index; the average is taken only on
+the step that completes a window (a `lax.cond` on the run-relative step index, which is never
+batched). The accumulator needs no state at all: its windows tile the run and reach nowhere
+before it, so it sums straight into its output row and the recording scan divides once at the
+end. A lookahead does not enlarge the ring and defers nothing: no stage of the pipeline is acausal, so a window is emitted on the tick
 `c` it completes and merely *labelled* `$c - T^{+}_{mon}$`. `align` is a labelling convention.
 The sample count stays `$T / \Delta_{mon}$`; what moves is `Series.time`, which spans
 `$(-T^{+}_{mon},\; T - T^{+}_{mon}]` — the run reports exactly the interval it can and never
@@ -503,8 +531,8 @@ of fixed shape to stack.
 
 ### 4.7 State, initial conditions and results
 
-`SimState` is a pytree: per subnetwork the state `(n_nodes, d_s)`, the observable ring buffer
-and its pointer, monitor states and, where §4.5 calls for one, a PRNG key; plus the
+`SimState` is a pytree: per subnetwork the state `(n_nodes, d_s)`, the observable ring buffer,
+monitor states and, where §4.5 calls for one, a PRNG key; plus the
 windowed-mean buffers of §4.4 and the tick counter.
 
 Initial conditions are passed as `init={subnetwork_name: ...}` — by name, as §1.5 asks, not as
@@ -512,7 +540,12 @@ a positional list — each entry an `(n_nodes, d_s)` array, a dict `{state_var: 
 or `'zeros'`. `init=` and `state=` are alternatives; exactly one is given. **History is derived
 by default**: the buffer is filled with `observe(init, theta)` repeated over the horizon, i.e.
 the system is taken to have rested at that state. An explicit `(horizon, n_nodes, d_o)` array
-may be passed instead to reproduce a specific past. `warmup=` integrates the network before
+may be passed instead to reproduce a specific past, as `simulate(init=..., history={name: array})`
+alongside `init=` (a `state=` carries its own). It is in time order, the layout of §1.6: the last
+entry is the sample at `t = 0`, the one before it at `t = -$\Delta$`, so the last entry is normally
+the initial observable. The horizon it must match follows from the connections reading the
+subnetwork, and a mismatch is reported with the expected shape. It is history only: monitor
+rings still start from the repeated initial observable. `warmup=` integrates the network before
 `t = 0` — the
 practical way to shed the constant-history transient, and the only sensible way to reach a
 consistent latent state for a trained model. What warm-up discards is the **output**, not the

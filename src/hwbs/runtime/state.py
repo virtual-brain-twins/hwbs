@@ -2,15 +2,18 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 
 from hwbs.errors import ConfigurationError
-from hwbs.network.plan import NetworkPlan, SubnetPlan
+from hwbs.monitors.temporal import initial_ring
 from hwbs.typing import Array, ArrayLike
+
+if TYPE_CHECKING:
+    from hwbs.network.plan import NetworkPlan, Params, SubnetPlan
 
 # An initial condition for one subnetwork: an (n_nodes, d_s) array, a dict
 # {state_var: scalar or (n_nodes,)}, or 'zeros'.
@@ -21,6 +24,11 @@ type InitSpec = ArrayLike | Mapping[str, ArrayLike] | Literal["zeros"]
 @dataclass(frozen=True)
 class SubnetState:
     x: Array  # (n_nodes, d_s)
+    # Observables of the last `horizon` samples, sample s in slot s mod horizon; None when no
+    # connection reads this subnetwork.
+    history: Array | None  # (horizon, n_nodes, d_o)
+    # Per monitor, its n_window newest reduced samples; None for one that keeps no ring.
+    monitors: tuple[Array | None, ...]  # (n_window, n_nodes, n_channels)
 
 
 @jax.tree_util.register_dataclass
@@ -41,8 +49,19 @@ def tick_dtype() -> np.dtype:
     return np.dtype(jax.dtypes.canonicalize_dtype(np.int64))
 
 
-def initial_state(net: NetworkPlan, init: Mapping[str, InitSpec]) -> SimState:
-    """Build the state at t = 0 from per-subnetwork initial conditions, given by name."""
+def initial_state(
+    net: "NetworkPlan",
+    params: "Params",
+    init: Mapping[str, InitSpec],
+    history: Mapping[str, ArrayLike] | None = None,
+) -> SimState:
+    """Build the state at t = 0 from per-subnetwork initial conditions, given by name.
+
+    The past is derived unless given: the system is taken to have rested at the initial state,
+    so the history holds its observable, repeated. `history` replaces that for the subnetworks
+    it names (see `explicit_history`). The monitor rings always start from the repeated initial
+    observable.
+    """
     if not isinstance(init, Mapping):
         raise ConfigurationError(
             "init= must be a dict {subnetwork name: initial condition}, "
@@ -56,11 +75,64 @@ def initial_state(net: NetworkPlan, init: Mapping[str, InitSpec]) -> SimState:
     if missing:
         raise ConfigurationError(f"init= gives no initial condition for {missing}")
 
-    subnets = {sp.name: SubnetState(x=_initial_x(sp, init[sp.name])) for sp in net.subnets}
+    given = _check_history_names(net, history)
+    subnets = {}
+    for sp in net.subnets:
+        x = _initial_x(sp, init[sp.name])
+        y = sp.dynamics.observe(x, params.subnets[sp.name].theta)
+        if sp.name in given:
+            past = explicit_history(sp, given[sp.name])
+        else:
+            past = jnp.broadcast_to(y, (sp.horizon, *y.shape)) if sp.horizon else None
+        monitors = tuple(initial_ring(mp, y) for mp in sp.monitors)
+        subnets[sp.name] = SubnetState(x=x, history=past, monitors=monitors)
     return SimState(subnets=subnets, n=jnp.zeros((), dtype=tick_dtype()))
 
 
-def _initial_x(sp: SubnetPlan, spec: InitSpec) -> Array:
+def _check_history_names(
+    net: "NetworkPlan", history: Mapping[str, ArrayLike] | None
+) -> Mapping[str, ArrayLike]:
+    if history is None:
+        return {}
+    if not isinstance(history, Mapping):
+        raise ConfigurationError(
+            f"history= must be a dict {{subnetwork name: array}}, got {type(history).__name__}"
+        )
+    names = [sp.name for sp in net.subnets]
+    unknown = sorted(set(history) - set(names))
+    if unknown:
+        raise ConfigurationError(f"history= names unknown subnetwork(s) {unknown}")
+    unread = sorted(sp.name for sp in net.subnets if sp.name in history and not sp.horizon)
+    if unread:
+        raise ConfigurationError(
+            f"history= is given for {unread}, but no connection reads from them, so they "
+            "keep no history"
+        )
+    return history
+
+
+def explicit_history(sp: "SubnetPlan", past: ArrayLike) -> Array:
+    """A user-given past, `(horizon, n_nodes, d_o)` in time order, as the ring buffer at t = 0.
+
+    Entry `-1` is the sample at t = 0, entry `-1 - k` the one at `t = -k Delta`; it is what a
+    read at that time sees, so the last entry is normally the initial observable. The buffer
+    addresses sample `s` by slot `s mod horizon`, so the array is permuted into that order.
+    """
+    shape = (sp.horizon, sp.size, sp.n_outputs)
+    value = np.asarray(past, dtype=np.float64)
+    if value.shape != shape:
+        raise ConfigurationError(
+            f"history['{sp.name}'] has shape {value.shape}; expected (horizon, n_nodes, n_output) "
+            f"= {shape}, output ports {list(sp.dynamics.model.output_ports)}"
+        )
+    if not np.all(np.isfinite(value)):
+        raise ConfigurationError(f"history['{sp.name}'] must be finite")
+    slots = np.arange(sp.horizon)
+    # Slot j holds sample -k with j = -k mod horizon, i.e. k = -j mod horizon.
+    return jnp.asarray(value[sp.horizon - 1 - (-slots) % sp.horizon], dtype=float_dtype())
+
+
+def _initial_x(sp: "SubnetPlan", spec: InitSpec) -> Array:
     where = f"init['{sp.name}']"
     state_vars = sp.dynamics.model.state_vars
     shape = (sp.size, sp.n_state)
@@ -100,7 +172,7 @@ def _initial_x(sp: SubnetPlan, spec: InitSpec) -> Array:
     return jnp.asarray(value, dtype=float_dtype())
 
 
-def check_state(net: NetworkPlan, state: SimState) -> SimState:
+def check_state(net: "NetworkPlan", state: SimState) -> SimState:
     """Check a state passed back in with `state=` against the plan it is to continue under."""
     if not isinstance(state, SimState):
         raise ConfigurationError(
@@ -113,11 +185,36 @@ def check_state(net: NetworkPlan, state: SimState) -> SimState:
         )
     subnets = {}
     for sp in net.subnets:
-        x = state.subnets[sp.name].x
-        if x.shape != (sp.size, sp.n_state):
+        sub = state.subnets[sp.name]
+        where = f"subnetwork '{sp.name}'"
+        x = _checked(sub.x, (sp.size, sp.n_state), f"a state for {where}")
+        assert x is not None
+        history = None
+        if sp.horizon:
+            shape = (sp.horizon, sp.size, sp.n_outputs)
+            history = _checked(sub.history, shape, f"a history for {where}")
+        elif sub.history is not None:
+            _checked(sub.history, None, f"a history for {where}")
+        if len(sub.monitors) != len(sp.monitors):
             raise ConfigurationError(
-                f"state= holds a state of shape {x.shape} for subnetwork '{sp.name}'; "
-                f"expected {(sp.size, sp.n_state)}"
+                f"state= holds {len(sub.monitors)} monitor state(s) for {where}, which has "
+                f"{len(sp.monitors)} monitor(s)"
             )
-        subnets[sp.name] = SubnetState(x=jnp.asarray(x, dtype=float_dtype()))
+        monitors = []
+        for k, (mp, ring) in enumerate(zip(sp.monitors, sub.monitors, strict=True)):
+            shape = None if mp.accumulates else (mp.n_window, sp.size, mp.selection.n_channels)
+            monitors.append(_checked(ring, shape, f"a state for monitor {k} of {where}"))
+        subnets[sp.name] = SubnetState(x=x, history=history, monitors=tuple(monitors))
     return SimState(subnets=subnets, n=jnp.asarray(state.n, dtype=tick_dtype()))
+
+
+def _checked(value: Array | None, shape: tuple[int, ...] | None, what: str) -> Array | None:
+    """`value` as a float array of `shape`, or None where `shape` is; else the error a state
+    from a differently configured network earns."""
+    got = None if value is None else tuple(value.shape)
+    if got != shape:
+        raise ConfigurationError(
+            f"state= holds {what} of shape {got}; expected {shape}. Was it produced by this "
+            "network, configured as it is now?"
+        )
+    return None if value is None else jnp.asarray(value, dtype=float_dtype())

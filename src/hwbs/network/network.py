@@ -11,7 +11,7 @@ from hwbs.network.subnetwork import Subnetwork
 from hwbs.result import Result, Series
 from hwbs.runtime import loop
 from hwbs.runtime.state import InitSpec, SimState, check_state, initial_state
-from hwbs.typing import Time
+from hwbs.typing import ArrayLike, Time
 
 
 class Network:
@@ -60,20 +60,29 @@ class Network:
         T: Time,
         init: Mapping[str, InitSpec] | None = None,
         state: SimState | None = None,
+        history: Mapping[str, ArrayLike] | None = None,
         warmup: Time | None = None,
     ) -> Result:
         """Run for `T` ms, after `warmup` ms whose output is discarded.
 
         Exactly one of `init` (initial conditions by subnetwork name) and `state` (the
         `final_state` of an earlier result, to continue it) is given.
+
+        With `init`, the past of the observables is taken to have rested at the initial state.
+        `history` gives it explicitly instead, by subnetwork name: a `(horizon, n_nodes, d_o)`
+        array in time order, its last entry at t = 0 and the one before at t = -dt. The horizon
+        follows from the largest delay reading the subnetwork; a wrong shape is reported with
+        the expected one.
         """
         if (init is None) == (state is None):
             raise ConfigurationError("give exactly one of init= and state=")
+        if history is not None and state is not None:
+            raise ConfigurationError("history= goes with init=; a state= carries its own history")
         plan = self._plan(T, warmup)
         _, net, params = self._configure_structure()
 
         if init is not None:
-            start = initial_state(net, init)
+            start = initial_state(net, params, init, history)
         else:
             assert state is not None
             start = check_state(net, state)
@@ -82,10 +91,12 @@ class Network:
             start = loop.advance(net, plan.n_warmup, params, start)
         final, outputs = loop.record(net, plan.run, params, start)
 
+        # A sample is labelled by its window's reference point: the step completing it, less the
+        # lookahead (design.md §4.6).
         series = {
             sp.name: tuple(
-                Series(time=timegrid.grid_times(n, sp.dt), data=data)
-                for n, data in zip(n_samples, outputs[sp.name], strict=True)
+                Series(time=timegrid.grid_times(n, mp.dt, offset=mp.ahead), data=data)
+                for mp, n, data in zip(sp.monitors, n_samples, outputs[sp.name], strict=True)
             )
             for sp, n_samples in zip(net.subnets, plan.run.n_samples, strict=True)
         }
