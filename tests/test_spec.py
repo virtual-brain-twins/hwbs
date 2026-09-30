@@ -46,7 +46,10 @@ class TestSubnetwork:
         [
             ({"method": None}, "needs both method= and dt="),
             ({"dt": None}, "needs both method= and dt="),
-            ({"method": "rk45"}, r"unknown method 'rk45'; available are \['euler', 'heun'\]"),
+            (
+                {"method": "rk45"},
+                r"unknown method 'rk45'; available are \['euler', 'euler_maruyama',",
+            ),
             ({"dt": 0.0}, "dt of subnetwork 'wc' must be positive"),
             ({"size": 0}, "size must be a positive integer"),
             ({"size": 2.0}, "size must be a positive integer"),

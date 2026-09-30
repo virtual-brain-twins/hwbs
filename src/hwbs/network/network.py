@@ -11,7 +11,7 @@ from hwbs.network.subnetwork import Subnetwork
 from hwbs.result import Result, Series
 from hwbs.runtime import loop
 from hwbs.runtime.state import InitSpec, SimState, check_state, initial_state
-from hwbs.typing import ArrayLike, Time
+from hwbs.typing import ArrayLike, Key, Time
 
 
 class Network:
@@ -61,6 +61,7 @@ class Network:
         init: Mapping[str, InitSpec] | None = None,
         state: SimState | None = None,
         history: Mapping[str, ArrayLike] | None = None,
+        key: Key | int | None = None,
         warmup: Time | None = None,
     ) -> Result:
         """Run for `T` ms, after `warmup` ms whose output is discarded.
@@ -73,16 +74,22 @@ class Network:
         array in time order, its last entry at t = 0 and the one before at t = -dt. The horizon
         follows from the largest delay reading the subnetwork; a wrong shape is reported with
         the expected one.
+
+        `key` seeds the noise, a JAX PRNG key or an integer; it defaults to a fixed seed, so a
+        run is reproducible unless given another. Each subnetwork's stream is derived from it by
+        name. A `state` carries its streams onwards, so `key` goes with `init` too.
         """
         if (init is None) == (state is None):
             raise ConfigurationError("give exactly one of init= and state=")
         if history is not None and state is not None:
             raise ConfigurationError("history= goes with init=; a state= carries its own history")
+        if key is not None and state is not None:
+            raise ConfigurationError("key= goes with init=; a state= carries its own PRNG keys")
         plan = self._plan(T, warmup)
         _, net, params = self._configure_structure()
 
         if init is not None:
-            start = initial_state(net, params, init, history)
+            start = initial_state(net, params, init, history, key)
         else:
             assert state is not None
             start = check_state(net, state)

@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 
+import jax
 import jax.numpy as jnp
 
 from hwbs import ports
@@ -9,7 +10,7 @@ from hwbs.connectivity import history, select
 from hwbs.network.plan import NetworkPlan, Params, SubnetPlan
 from hwbs.runtime.prologue import Offsets
 from hwbs.runtime.state import SubnetState
-from hwbs.typing import Array, Theta
+from hwbs.typing import Array, Key, Theta
 
 
 def step_subnetwork(
@@ -20,17 +21,27 @@ def step_subnetwork(
     incoming: Mapping[str, SubnetState],
     tick: Array,
     phase: int,
-) -> tuple[Array, Array]:
-    """x_k -> (x_{k+1}, y_{k+1}) for every node of one subnetwork, firing at `tick`.
+) -> tuple[Array, Array, Key | None]:
+    """x_k -> (x_{k+1}, y_{k+1}) for every node of one subnetwork, firing at `tick`, with the
+    subnetwork's key advanced past what the step drew.
 
     `incoming` is the state every subnetwork firing on this tick reads; `phase` is the tick's
     static position within the superstep.
     """
-    theta = params.subnets[sp.name].theta
+    subnet = params.subnets[sp.name]
+    theta = subnet.theta
     x = incoming[sp.name].x
+    key = incoming[sp.name].key
+    k_state = None
+    if key is not None:
+        # One split per step, into the carried key and one per consumer; state noise is the
+        # only consumer so far.
+        key, k_state = jax.random.split(key)
     u = _input(plan, sp, params, offsets, incoming, tick, phase, x, theta)
-    x_next = sp.stepper(sp.dynamics.dfun, x, theta, lambda s: u, float(sp.dt), None)
-    return x_next, sp.dynamics.observe(x_next, theta)
+    x_next = sp.stepper(
+        sp.dynamics.dfun, x, theta, lambda s: u, float(sp.dt), subnet.sigma, k_state
+    )
+    return x_next, sp.dynamics.observe(x_next, theta), key
 
 
 def _input(

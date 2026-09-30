@@ -43,7 +43,7 @@ def _superstep(
         for sp in plan.subnets:
             if p % sp.ticks:
                 continue
-            x, y = step_subnetwork(plan, sp, params, offsets, incoming, tick, p)
+            x, y, key = step_subnetwork(plan, sp, params, offsets, incoming, tick, p)
             previous = incoming[sp.name]
             # Absolute index of the sample just produced, on the subnetwork's own grid, and its
             # index within the recorded run.
@@ -57,7 +57,7 @@ def _superstep(
             if outputs is not None:
                 assert outs is not None
                 outputs = {**outputs, sp.name: outs}
-            updated[sp.name] = SubnetState(x=x, history=buffer, monitors=rings)
+            updated[sp.name] = SubnetState(x=x, history=buffer, monitors=rings, key=key)
         subnets = {**incoming, **updated}
     return SimState(subnets=subnets, n=state.n + plan.superstep), outputs
 

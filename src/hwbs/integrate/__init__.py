@@ -4,8 +4,36 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from hwbs.integrate.base import Stepper
-from hwbs.integrate.deterministic import euler, heun
+from hwbs.integrate.deterministic import euler, heun, rk4
+from hwbs.integrate.stochastic import euler_maruyama, heun_stochastic
 
-STEPPERS: Mapping[str, Stepper] = MappingProxyType({"euler": euler, "heun": heun})
+STEPPERS: Mapping[str, Stepper] = MappingProxyType(
+    {
+        "euler": euler,
+        "heun": heun,
+        "rk4": rk4,
+        "euler_maruyama": euler_maruyama,
+        "heun_stochastic": heun_stochastic,
+    }
+)
 
-__all__ = ["STEPPERS", "Stepper", "euler", "heun"]
+# The methods that can carry state noise.
+STOCHASTIC = frozenset({"euler_maruyama", "heun_stochastic"})
+
+# A deterministic method given noise is rejected rather than promoted (design.md §4.5); this is
+# what the error suggests instead.
+STOCHASTIC_COUNTERPART: Mapping[str, str] = MappingProxyType(
+    {"euler": "euler_maruyama", "heun": "heun_stochastic"}
+)
+
+__all__ = [
+    "STEPPERS",
+    "STOCHASTIC",
+    "STOCHASTIC_COUNTERPART",
+    "Stepper",
+    "euler",
+    "euler_maruyama",
+    "heun",
+    "heun_stochastic",
+    "rk4",
+]

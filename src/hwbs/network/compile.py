@@ -103,10 +103,11 @@ def compile_network(subnets: Sequence[Subnetwork]) -> tuple[NetworkPlan, Params]
                 posts=_posts(s, [connections[k] for k in incoming]),
                 incoming=incoming,
                 horizon=horizons[s.name],
+                noisy=bool(s.state_noise),
             )
         )
         theta = {name: jnp.asarray(v, dtype=float_dtype()) for name, v in s.parameters.items()}
-        params[s.name] = SubnetParams(theta=theta)
+        params[s.name] = SubnetParams(theta=theta, sigma=_sigma(s))
 
     net = NetworkPlan(dt_base, superstep, tuple(plans), tuple(connection_plans))
     return net, Params(subnets=params, connections=tuple(connection_params))
@@ -167,6 +168,14 @@ def _compile_connection(
         velocity=velocity,
     )
     return plan, params
+
+
+def _sigma(s: Subnetwork) -> Array | None:
+    """The diagonal of Sigma, one column per state variable, zero where none is set."""
+    if not s.state_noise:
+        return None
+    columns = [s.state_noise.get(var, np.zeros(s.size)) for var in s.model.state_vars]
+    return jnp.asarray(np.stack(columns, axis=-1), dtype=float_dtype())
 
 
 def _posts(s: Subnetwork, incoming: Sequence[Connection]) -> tuple[PostFn | None, ...]:

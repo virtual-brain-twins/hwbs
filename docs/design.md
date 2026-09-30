@@ -112,7 +112,8 @@ plotting, multi-device sharding.
   `set_monitors`, shapes at assignment, every parameter supplied or defaulted when the
   `Subnetwork` is built, a monitor's `dt`, `window` and `align` against the subnetwork
   `$\Delta$` at `set_monitors`, a connection's delays against its own `max_delay` when it is
-  declared); the rest happens at `configure()`. Errors quote user-facing names.
+  declared, state noise against the model's ports and the subnetwork's stepper at
+  `set_state_noise`); the rest happens at `configure()`. Errors quote user-facing names.
 
 **Checked at `configure()`:** subnetwork names unique — `Result` indexing and the PRNG key
 derivation (§4.5) both rest on it; every `$\Delta$` an integer multiple of the smallest, and the
@@ -123,8 +124,7 @@ declared `max_delay` of its connection (again, for delays supplied after declara
 `T` and `warmup` integer multiples of the superstep, and `T` an integer
 multiple of every monitor `dt`; weight and delay matrix shapes `$(n_{tgt}, n_{src})$`, and for
 a sparse `$W^c$` its edge count within the declared `max_nnz` and its support contained in that
-of `lengths` / `delays` (§4.8); input noise only on discrete-time models; state noise named by a port
-only where that port enters its state equation additively; noise implies a stochastic stepper;
+of `lengths` / `delays` (§4.8); input noise only on discrete-time models;
 `ref_port` present iff the coupling has `needs_target`; identity `$h^m_{post}$` on ports with
 no couplings; initial state and any explicit history matching the model and the computed
 horizon.
@@ -463,7 +463,20 @@ its noise at all.
 Input noise `$\sigma^{in}_{i,m}$` is added to the port buffer after `$h^m_{post}$`, and only
 for discrete-time models; like `$\Sigma_i$` it broadcasts from a scalar or is given per node.
 Noise on a subnetwork forces a stochastic stepper; pairing it with `rk4` is rejected rather
-than silently promoted.
+than silently promoted. Both checks need only the subnetwork, so `set_state_noise` makes them
+when it is called; the error names the stochastic counterpart of the method given, where there
+is one (`euler_maruyama` for `euler`, `heun_stochastic` for `heun`).
+
+`$\Sigma$` sits in `Params` as one `(n_nodes, d_s)` array per subnetwork, zero in the columns
+no noise was set on, so an amplitude can be swept or differentiated without recompiling;
+whether a subnetwork has noise at all is static, in `Plan`. The `Stepper` takes `sigma` and a
+key alongside `dt`, both `None` without noise, and draws the increment
+`$\sqrt{\Delta}\,\Sigma\,\eta$` itself. The stochastic methods are for noise that is
+additive and diagonal, which is all v1 has, so the Itô and Stratonovich readings coincide:
+`euler_maruyama` is `$x + \Delta f(x) + \mathrm{d}W$`, and `heun_stochastic` predicts
+`$\tilde x = x + \Delta f(x) + \mathrm{d}W$` and corrects to
+`$x + \tfrac{\Delta}{2}(f(x) + f(\tilde x)) + \mathrm{d}W$` with the same `$\mathrm{d}W$`.
+Without noise each is its deterministic counterpart, operation for operation.
 
 **Keys.** A subnetwork needing randomness carries one key in `SimState` and splits it once per
 firing, `key, k_state, k_input, k_model = split(key, 1 + n_consumers)` with the arity static,
@@ -471,9 +484,17 @@ writing `key` back to the carry; one with no noise and a deterministic model car
 deterministic network runs with no PRNG machinery at all. Initial keys are
 `split(root, n_subnets)` assigned in **name-sorted order**, so permuting the subnetwork list
 changes nothing (§5) — sorted rather than hashed because Python's `hash()` on strings is salted
-per process. Nothing is a function of the tick counter: the key rides in `SimState`, so chained
-runs and warm-up continue the stream for free and the noise does not care how ticks are
-numbered.
+per process. Every subnetwork takes its place in that split whether or not it draws, so adding
+noise to one leaves the streams of the others as they were. Nothing is a function of the tick
+counter: the key rides in `SimState`, so chained runs and warm-up continue the stream for free
+and the noise does not care how ticks are numbered.
+
+**The root key is `simulate(init=..., key=...)`** — a settled part of the public API, agreed
+with the project owner as the completion of `usage_sketch.py`, which calls `simulate()` with
+noise configured and no seed. `key` is a JAX PRNG key or an integer seed; it defaults to a
+fixed seed, so a run is reproducible unless asked otherwise, and a sweep over realizations
+passes distinct keys. It goes with `init=` only: a `state=` carries its own keys, and `key=`
+alongside it is an error, exactly as `history=` is.
 
 A stochastic multi-stage stepper draws **once per step, not once per stage** — Heun- and
 Milstein-type schemes need predictor and corrector to share the increment `$\Delta W$`, and a
@@ -715,7 +736,7 @@ bridge weights (§4.4). Once per call, so it is invisible next to the loop.
      one (n_tgt, K) gather per connection with K = n_src on the dense path (§4.8)
 2  pre-coupling, weights, sum over couplings per input port
 3  h_post per port; then input noise (discrete-time only)
-4  step: x <- stepper(dynamics, x, theta, u_of, dt, key); state noise enters here
+4  step: x <- stepper(dynamics, x, theta, u_of, dt, sigma, key); state noise enters here
      u_of is a callable of stage time; v1 returns the same u for every stage
 5  y = observe(x, theta); push into the ring buffer, advance the pointer
 6  feed monitors; write to output arrays on emit ticks
@@ -790,7 +811,10 @@ Documented, not solved, in v1.
   bracket correctly off-grid.
 - **Noise.** OU process mean and variance against analytic values; **`$\Delta$`-invariance of
   the stationary variance**, which is what catches a `$\sqrt{\Delta}$` scaling error; input
-  noise, conversely, must scale per step.
+  noise, conversely, must scale per step. On OU each stochastic scheme is a linear recursion
+  `$x' = a x + b\,\mathrm{d}W$` whose stationary variance `$\Sigma^2 \Delta b^2 / (1 - a^2)$` is
+  exact for the scheme; at a coarse step it tells a Heun corrector sharing the predictor's
+  increment from one drawing its own, which is the once-per-step rule of §4.5.
 - **Monitors.** A temporal average equals the offline average of a raw monitor over the same
   window, including `window != dt` and including `align='center'`, where the offline reference
   is what catches an emitted sample being labelled at the window's end instead of its reference

@@ -8,9 +8,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from hwbs import noise
 from hwbs.errors import ConfigurationError
 from hwbs.monitors.temporal import initial_ring
-from hwbs.typing import Array, ArrayLike
+from hwbs.typing import Array, ArrayLike, Key
 
 if TYPE_CHECKING:
     from hwbs.network.plan import NetworkPlan, Params, SubnetPlan
@@ -29,6 +30,9 @@ class SubnetState:
     history: Array | None  # (horizon, n_nodes, d_o)
     # Per monitor, its n_window newest reduced samples; None for one that keeps no ring.
     monitors: tuple[Array | None, ...]  # (n_window, n_nodes, n_channels)
+    # The subnetwork's PRNG key, split once per step; None for one that does not draw. Riding
+    # in the state is what makes chained runs and warm-up continue the stream.
+    key: Key | None
 
 
 @jax.tree_util.register_dataclass
@@ -54,13 +58,14 @@ def initial_state(
     params: "Params",
     init: Mapping[str, InitSpec],
     history: Mapping[str, ArrayLike] | None = None,
+    key: Key | int | None = None,
 ) -> SimState:
     """Build the state at t = 0 from per-subnetwork initial conditions, given by name.
 
     The past is derived unless given: the system is taken to have rested at the initial state,
     so the history holds its observable, repeated. `history` replaces that for the subnetworks
     it names (see `explicit_history`). The monitor rings always start from the repeated initial
-    observable.
+    observable. Each subnetwork that draws gets its key from the root `key` (design.md §4.5).
     """
     if not isinstance(init, Mapping):
         raise ConfigurationError(
@@ -76,6 +81,7 @@ def initial_state(
         raise ConfigurationError(f"init= gives no initial condition for {missing}")
 
     given = _check_history_names(net, history)
+    keys = noise.initial_keys(noise.root_key(key), names)
     subnets = {}
     for sp in net.subnets:
         x = _initial_x(sp, init[sp.name])
@@ -85,7 +91,9 @@ def initial_state(
         else:
             past = jnp.broadcast_to(y, (sp.horizon, *y.shape)) if sp.horizon else None
         monitors = tuple(initial_ring(mp, y) for mp in sp.monitors)
-        subnets[sp.name] = SubnetState(x=x, history=past, monitors=monitors)
+        subnets[sp.name] = SubnetState(
+            x=x, history=past, monitors=monitors, key=keys[sp.name] if sp.noisy else None
+        )
     return SimState(subnets=subnets, n=jnp.zeros((), dtype=tick_dtype()))
 
 
@@ -204,8 +212,26 @@ def check_state(net: "NetworkPlan", state: SimState) -> SimState:
         for k, (mp, ring) in enumerate(zip(sp.monitors, sub.monitors, strict=True)):
             shape = None if mp.accumulates else (mp.n_window, sp.size, mp.selection.n_channels)
             monitors.append(_checked(ring, shape, f"a state for monitor {k} of {where}"))
-        subnets[sp.name] = SubnetState(x=x, history=history, monitors=tuple(monitors))
+        subnets[sp.name] = SubnetState(
+            x=x, history=history, monitors=tuple(monitors), key=_checked_key(sp, sub.key, where)
+        )
     return SimState(subnets=subnets, n=jnp.asarray(state.n, dtype=tick_dtype()))
+
+
+def _checked_key(sp: "SubnetPlan", key: Key | None, where: str) -> Key | None:
+    if sp.noisy and key is None:
+        raise ConfigurationError(
+            f"state= holds no PRNG key for {where}, which has state noise. Was it produced by "
+            "this network, configured as it is now?"
+        )
+    if not sp.noisy and key is not None:
+        raise ConfigurationError(
+            f"state= holds a PRNG key for {where}, which has no state noise. Was it produced "
+            "by this network, configured as it is now?"
+        )
+    if key is not None and not noise.is_key(key):
+        raise ConfigurationError(f"state= holds something other than a PRNG key for {where}")
+    return key
 
 
 def _checked(value: Array | None, shape: tuple[int, ...] | None, what: str) -> Array | None:

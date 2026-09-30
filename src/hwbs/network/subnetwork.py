@@ -11,11 +11,12 @@ from hwbs.connectivity.connection import Connection
 from hwbs.connectivity.coupling import Coupling
 from hwbs.connectivity.select import Reduction
 from hwbs.errors import ConfigurationError, PortError
-from hwbs.integrate import STEPPERS
+from hwbs.integrate import STEPPERS, STOCHASTIC, STOCHASTIC_COUNTERPART
 from hwbs.models.base import ContinuousModel, DiscreteModel, validate_model
 from hwbs.models.params import resolve_parameters
 from hwbs.monitors import select
 from hwbs.monitors.temporal import TemporalAverage, resolve_timing
+from hwbs.noise import amplitude, state_variable
 from hwbs.ports import Post, PostFn, resolve_post
 from hwbs.timegrid import as_time
 from hwbs.typing import ArrayLike, PortName, Time
@@ -68,6 +69,7 @@ class Subnetwork:
         self._monitors: tuple[TemporalAverage, ...] = ()
         self._connections: list[Connection] = []
         self._posts: dict[PortName, PostFn | None] = {}
+        self._state_noise: dict[str, np.ndarray] = {}
         self._network: Network | None = None
         # Bumped by every mutation, so a network knows when its cached plan is stale.
         self._revision = 0
@@ -115,6 +117,12 @@ class Subnetwork:
     def posts(self) -> Mapping[PortName, PostFn | None]:
         """h_post of each input port set with `set_post`; None is the identity."""
         return MappingProxyType(self._posts)
+
+    @property
+    def state_noise(self) -> Mapping[str, np.ndarray]:
+        """The diffusion coefficient of each state variable given noise, `(size,)` per name, in
+        [state] * ms^-1/2."""
+        return MappingProxyType(self._state_noise)
 
     def set_monitors(self, *monitors: TemporalAverage) -> None:
         """Replace the monitor list. Port names and time steps are checked here."""
@@ -188,6 +196,28 @@ class Subnetwork:
                 f"{where}: '{port}' not among the input ports {list(self._model.input_ports)}"
             )
         self._posts[port] = resolve_post(post, f"{where}, port '{port}'")
+        self._revision += 1
+
+    def set_state_noise(self, name: str, *, sigma: ArrayLike) -> None:
+        """Set one diagonal entry of the state-noise diffusion coefficient Sigma.
+
+        `name` is an input port that enters its state equation additively -- a handle on the
+        state variable it feeds, not input noise, so h_post does not apply -- or else a state
+        variable. `sigma` is in [state] * ms^-1/2, so the noise accumulated over a fixed interval
+        does not depend on dt; a scalar broadcasts over nodes, a `(size,)` array gives it per
+        node. Noise needs a stochastic method.
+        """
+        where = f"subnetwork '{self._name}'"
+        var = state_variable(self._model, name, where)
+        value = amplitude(sigma, self._size, f"{where}, state noise on '{name}'")
+        if self._method not in STOCHASTIC:
+            counterpart = STOCHASTIC_COUNTERPART.get(self._method)
+            instead = f"'{counterpart}'" if counterpart else f"one of {sorted(STOCHASTIC)}"
+            raise ConfigurationError(
+                f"{where}: state noise needs a stochastic method, and '{self._method}' is not "
+                f"one; use {instead}"
+            )
+        self._state_noise[var] = value
         self._revision += 1
 
     def __repr__(self) -> str:

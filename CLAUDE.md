@@ -110,13 +110,15 @@ x64 matters: at float32 the convergence tests measure the floor, not the method.
 
 ## Current state
 
-**M0 and M1 are implemented**: `timegrid`, model protocols, `Linear` and `WilsonCowan`,
+**M0, M1 and M2 are implemented**: `timegrid`, model protocols, `Linear` and `WilsonCowan`,
 Euler/Heun, `Result`, warm-up and `state=` continuation (M0); observable ring buffers,
 intra-subnetwork connections with dynamic delays resolved in the prologue, `Coupling`/`Direct`,
 the `(n_tgt, K)` gather at `K = n_src`, `set_post`, an explicit `history=`, and
-`TemporalAverage`/`Raw`/`Subsample` (M1).
+`TemporalAverage`/`Raw`/`Subsample` (M1); `rk4`, state noise (`set_state_noise`),
+`euler_maruyama`/`heun_stochastic`, per-subnetwork PRNG keys in `SimState` from
+`simulate(key=)` (M2).
 Features of later stages are rejected explicitly (`NotImplementedError`) rather than absent
 silently: several subnetworks, discrete-time models, bridges other than `floor`, sparse weights.
-Work proceeds by the stages in [design.md §7](docs/design.md); M2 is next. M0–M3 give a usable
+Work proceeds by the stages in [design.md §7](docs/design.md); M3 is next. M0–M3 give a usable
 single-rate simulator and should have a solid test suite before M4, which carries the real
 novelty and most of the risk.

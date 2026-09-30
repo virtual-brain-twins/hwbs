@@ -68,6 +68,9 @@ class SubnetPlan:
     posts: tuple[PostFn | None, ...]  # h_post per input port; None is the identity
     incoming: tuple[int, ...]  # indices into NetworkPlan.connections of those targeting it
     horizon: int  # history entries; 0 when no connection reads this subnetwork
+    # Whether the subnetwork draws, and so carries a PRNG key: state noise is set. Static, so a
+    # deterministic network runs with no PRNG machinery at all.
+    noisy: bool
 
     @property
     def n_state(self) -> int:
@@ -124,6 +127,9 @@ class Plan:
 @dataclass(frozen=True)
 class SubnetParams:
     theta: dict[str, Array]  # parameter name -> (n_nodes,)
+    # Diagonal of Sigma, [state] * ms^-1/2, (n_nodes, d_s); zero where no noise is set. None
+    # without state noise.
+    sigma: Array | None
 
 
 @jax.tree_util.register_dataclass
