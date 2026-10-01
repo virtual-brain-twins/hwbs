@@ -97,9 +97,10 @@ a future `.gitlab-ci.yml` should call rather than restate. The strategy is
 
 Two kinds of assertion, and do not blur them:
 
-- **Bitwise equalities** that pin correctness: zero-delay coupling has no lag; permuting the
-  subnetwork list changes nothing; chained runs equal one long run, noise included; dynamic
-  delays reproduce baked-in ones.
+- **Bitwise equalities** that pin correctness: permuting the subnetwork list changes nothing;
+  chained runs equal one long run, noise included; dynamic delays reproduce baked-in ones.
+  Zero-delay coupling having no lag is the same kind of check, but holds to round-off only:
+  splitting a subnetwork changes the summation order of the coupling.
 - **Accuracy measurements** that must *not* be exact: convergence orders, the order loss from
   frozen inputs, noise statistics.
 
@@ -110,15 +111,16 @@ x64 matters: at float32 the convergence tests measure the floor, not the method.
 
 ## Current state
 
-**M0, M1 and M2 are implemented**: `timegrid`, model protocols, `Linear` and `WilsonCowan`,
+**M0–M3 are implemented**: `timegrid`, model protocols, `Linear` and `WilsonCowan`,
 Euler/Heun, `Result`, warm-up and `state=` continuation (M0); observable ring buffers,
 intra-subnetwork connections with dynamic delays resolved in the prologue, `Coupling`/`Direct`,
 the `(n_tgt, K)` gather at `K = n_src`, `set_post`, an explicit `history=`, and
 `TemporalAverage`/`Raw`/`Subsample` (M1); `rk4`, state noise (`set_state_noise`),
 `euler_maruyama`/`heun_stochastic`, per-subnetwork PRNG keys in `SimState` from
-`simulate(key=)` (M2).
+`simulate(key=)` (M2); several subnetworks at a common rate, `Network.connect` (M3).
 Features of later stages are rejected explicitly (`NotImplementedError`) rather than absent
-silently: several subnetworks, discrete-time models, bridges other than `floor`, sparse weights.
-Work proceeds by the stages in [design.md §7](docs/design.md); M3 is next. M0–M3 give a usable
+silently: subnetworks at different rates, discrete-time models, bridges other than `floor`,
+sparse weights.
+Work proceeds by the stages in [design.md §7](docs/design.md); M4 is next. M0–M3 give a usable
 single-rate simulator and should have a solid test suite before M4, which carries the real
 novelty and most of the risk.

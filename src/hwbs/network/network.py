@@ -4,6 +4,9 @@ from collections.abc import Mapping, Sequence
 from fractions import Fraction
 
 from hwbs import timegrid
+from hwbs.connectivity.connection import Connection
+from hwbs.connectivity.coupling import Coupling
+from hwbs.connectivity.select import Reduction
 from hwbs.errors import ConfigurationError
 from hwbs.network.compile import compile_network, complete
 from hwbs.network.plan import NetworkPlan, Params, Plan
@@ -11,7 +14,7 @@ from hwbs.network.subnetwork import Subnetwork
 from hwbs.result import Result, Series
 from hwbs.runtime import loop
 from hwbs.runtime.state import InitSpec, SimState, check_state, initial_state
-from hwbs.typing import ArrayLike, Key, Time
+from hwbs.typing import ArrayLike, Key, PortName, Time
 
 
 class Network:
@@ -33,12 +36,80 @@ class Network:
         for s in subnets:
             s._network = self
         self._subnets = subnets
+        self._connections: list[Connection] = []
+        # Bumped by `connect`; together with the subnetworks' own revisions, it tells when the
+        # cached plan is stale.
+        self._revision = 0
         self._structure: tuple[tuple[int, ...], NetworkPlan, Params] | None = None
         self._plans: dict[tuple[Fraction, Fraction], Plan] = {}
 
     @property
     def subnetworks(self) -> tuple[Subnetwork, ...]:
         return self._subnets
+
+    @property
+    def connections(self) -> tuple[Connection, ...]:
+        """The connections declared through `connect`, in declaration order."""
+        return tuple(self._connections)
+
+    def connect(
+        self,
+        *,
+        source: tuple[Subnetwork, PortName | Sequence[PortName]],
+        target: tuple[Subnetwork, PortName],
+        weights: ArrayLike,
+        reduce_ports: Reduction | None = None,
+        coupling: Coupling | None = None,
+        ref_port: PortName | None = None,
+        delays: ArrayLike | None = None,
+        lengths: ArrayLike | None = None,
+        velocity: float | None = None,
+        max_delay: Time | None = None,
+        min_velocity: float | None = None,
+        bridge: str | None = None,
+        window: Time | None = None,
+        max_nnz: int | None = None,
+    ) -> None:
+        """Connect output port(s) of one subnetwork to an input port of another,
+        `weights[to, from]` of shape `(n_tgt, n_src)`.
+
+        `source` is `(subnetwork, port)` or `(subnetwork, [ports])`, the latter with
+        `reduce_ports`; `target` is `(subnetwork, port)`. Both subnetworks must be part of this
+        network, and may be the same one: `Subnetwork.add_intra_connections` is this call with
+        `source is target`. The remaining arguments are those of `add_intra_connections`.
+        """
+        where = f"connection {len(self._connections)} of the network"
+        src = self._endpoint(source, "source", where)
+        tgt = self._endpoint(target, "target", where)
+        connection = Connection(
+            source=source,
+            target=target,
+            weights=weights,
+            label=f"{where} ('{src.name}' -> '{tgt.name}')",
+            lengths=lengths,
+            velocity=velocity,
+            delays=delays,
+            reduce_ports=reduce_ports,
+            coupling=coupling,
+            ref_port=ref_port,
+            bridge=bridge,
+            window=window,
+            max_delay=max_delay,
+            min_velocity=min_velocity,
+            max_nnz=max_nnz,
+        )
+        self._connections.append(connection)
+        self._revision += 1
+
+    def _endpoint(self, end: object, what: str, where: str) -> Subnetwork:
+        if not (isinstance(end, tuple) and len(end) == 2 and isinstance(end[0], Subnetwork)):
+            raise TypeError(f"{where}: {what}= must be a pair (subnetwork, port), got {end!r}")
+        subnet = end[0]
+        if not any(subnet is s for s in self._subnets):
+            raise ConfigurationError(
+                f"{where}: {what} subnetwork '{subnet.name}' is not part of this network"
+            )
+        return subnet
 
     def configure(self, T: Time | None = None, warmup: Time | None = None) -> None:
         """Validate the network and build its plan. Optional: `simulate()` calls it.
@@ -110,9 +181,9 @@ class Network:
         return Result(series, final)
 
     def _configure_structure(self) -> tuple[tuple[int, ...], NetworkPlan, Params]:
-        revisions = tuple(s._revision for s in self._subnets)
+        revisions = (self._revision, *(s._revision for s in self._subnets))
         if self._structure is None or self._structure[0] != revisions:
-            net, params = compile_network(self._subnets)
+            net, params = compile_network(self._subnets, self._connections)
             self._structure = (revisions, net, params)
             self._plans.clear()
         return self._structure

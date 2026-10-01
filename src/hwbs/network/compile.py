@@ -52,14 +52,18 @@ class NodeBatched:
         return jax.vmap(self.model.observe)(x, theta)
 
 
-def compile_network(subnets: Sequence[Subnetwork]) -> tuple[NetworkPlan, Params]:
-    """The structural plan and the parameters of a network: everything but the run length."""
+def compile_network(
+    subnets: Sequence[Subnetwork], connected: Sequence[Connection] = ()
+) -> tuple[NetworkPlan, Params]:
+    """The structural plan and the parameters of a network: everything but the run length.
+
+    `connected` are the connections declared through `Network.connect`; those declared through
+    a subnetwork are harvested from it.
+    """
     names = [s.name for s in subnets]
     duplicates = sorted({n for n in names if names.count(n) > 1})
     if duplicates:
         raise ConfigurationError(f"subnetwork names must be unique; repeated: {duplicates}")
-    if len(subnets) > 1:
-        raise NotImplementedError("networks of more than one subnetwork are not supported yet")
 
     dt_base = timegrid.base_tick(s._dt for s in subnets)
     ticks = {
@@ -69,9 +73,16 @@ def compile_network(subnets: Sequence[Subnetwork]) -> tuple[NetworkPlan, Params]
         for s in subnets
     }
     superstep = timegrid.lcm(ticks.values())
+    if superstep > 1:
+        rates = ", ".join(f"'{s.name}' at {timegrid.format_ms(s._dt)}" for s in subnets)
+        raise NotImplementedError(
+            f"subnetworks stepping at different rates are not supported yet ({rates})"
+        )
 
-    # Connections are harvested from the subnetworks they were declared through.
-    connections = [c for s in subnets for c in s._connections]
+    # Each target sums its incoming connections in this order: its own intra-connections, then
+    # those of the network. Neither depends on the order the subnetworks are listed in, so
+    # neither does the floating-point sum (design.md §6, order independence).
+    connections = [c for s in subnets for c in s._connections] + list(connected)
     horizons = dict.fromkeys(names, 0)
     connection_plans = []
     connection_params = []

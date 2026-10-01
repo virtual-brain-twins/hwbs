@@ -122,11 +122,6 @@ class TestNetwork:
         with pytest.raises(ConfigurationError, match=r"unique; repeated: \['a'\]"):
             net.configure()
 
-    def test_one_subnetwork_only_so_far(self):
-        net = hwbs.Network([_wc("a"), _wc("b")])
-        with pytest.raises(NotImplementedError, match="more than one subnetwork"):
-            net.configure()
-
     def test_configure_without_T(self):
         net = hwbs.Network([_wc()])
         net.configure()

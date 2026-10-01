@@ -745,7 +745,9 @@ bridge weights (§4.4). Once per call, so it is invisible next to the loop.
 **Ordering.** Every subnetwork firing on a tick reads the incoming `SimState`, so results do
 not depend on the order subnetworks were declared in. No assumption about within-tick order is
 needed for the multi-rate case either: the look-ahead sample a fast step interpolates against
-was written on an earlier tick.
+was written on an earlier tick. The floating-point sum over a port's couplings (step 2) has a
+fixed order too, and it does not involve the subnetwork list either: the target's own
+intra-connections, then those declared through `Network.connect`, each in declaration order.
 
 **Inputs are frozen across a stepper's stages.** `u` is computed once per step and held across
 the internal stages of Heun or RK4. Holding it fixed costs the coupling term the same order a
@@ -781,17 +783,19 @@ Documented, not solved, in v1.
   declared `max_delay` is caught on the host path, and the tick representation resolves
   `$\tau = 5.0$` against `$\Delta = 0.1$` to the exact grid point.
 - **Zero-delay coupling has no lag.** Two subnetworks at one rate with zero delay must match the
-  same nodes placed in a *single* subnetwork with the same links as intra-connections — bitwise,
-  and for every stepper including `rk4`. Splitting changes nothing here: intra and inter
-  connections are one mechanism (§1.4) and `u` is frozen per step either way, so anything but
-  equality is an off-by-one in the history read.
+  same nodes placed in a *single* subnetwork with the same links as intra-connections — to
+  round-off, and for every stepper including `rk4`. Splitting changes nothing here: intra and
+  inter connections are one mechanism (§1.4) and `u` is frozen per step either way, so a
+  difference beyond round-off is an off-by-one in the history read. Not bitwise: the merged
+  subnetwork sums each target's sources in one reduction, the split pair reduces each block and
+  adds the two, and the two summation orders differ by a few ulp.
 - **Coupling costs a multi-stage stepper its order.** Measured against an *external* reference
   whose coupling sits inside `dfun`, and is therefore re-evaluated at each RK stage: hwbs agrees
   to round-off for `euler`, and to first order for `heun` and `rk4`. That is the frozen-input
   limitation of §5, and it belongs to cross-node coupling as such — an intra-subnetwork link
   degrades the order exactly as an inter-subnetwork one does. Keeping this separate from the
-  test above is the point: the first is a correctness check that must hold bitwise, this one is
-  an accuracy measurement that must not.
+  test above is the point: the first is a correctness check that must hold to round-off, this
+  one is an accuracy measurement that must not.
 - **Sparse connectivity.** Three bitwise assertions pin it. A sparse connection at full
   density — every entry stored, so `K = $n_{src}$` and the columns are the identity — equals the
   dense path exactly, which is the assertion that §4.8 is one algorithm and not two. The
