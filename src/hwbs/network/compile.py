@@ -1,14 +1,15 @@
 """Spec -> Plan + Params. Host-side, run by `configure()`."""
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from fractions import Fraction
 
 import jax
 import jax.numpy as jnp
 import numpy as np
 
 from hwbs import timegrid
+from hwbs.connectivity import bridge as bridges
 from hwbs.connectivity import delays
 from hwbs.connectivity.connection import Connection
 from hwbs.errors import ConfigurationError
@@ -20,14 +21,18 @@ from hwbs.monitors.temporal import resolve_timing
 from hwbs.network.plan import (
     ConnectionParams,
     ConnectionPlan,
+    MeanPlan,
     MonitorPlan,
     NetworkPlan,
     Params,
     Plan,
     RunPlan,
+    StaticArray,
     SubnetParams,
     SubnetPlan,
 )
+from hwbs.network.schedule import Schedule, read_phases
+from hwbs.network.schedule import build as build_schedule
 from hwbs.network.subnetwork import Subnetwork
 from hwbs.ports import PostFn
 from hwbs.runtime.state import float_dtype
@@ -65,35 +70,25 @@ def compile_network(
     if duplicates:
         raise ConfigurationError(f"subnetwork names must be unique; repeated: {duplicates}")
 
-    dt_base = timegrid.base_tick(s._dt for s in subnets)
-    ticks = {
-        s.name: timegrid.as_multiple(
-            s._dt, dt_base, f"dt of subnetwork '{s.name}'", "the smallest dt in the network"
-        )
-        for s in subnets
-    }
-    superstep = timegrid.lcm(ticks.values())
-    if superstep > 1:
-        rates = ", ".join(f"'{s.name}' at {timegrid.format_ms(s._dt)}" for s in subnets)
-        raise NotImplementedError(
-            f"subnetworks stepping at different rates are not supported yet ({rates})"
-        )
+    schedule = build_schedule([(s.name, s._dt) for s in subnets])
+    ticks = schedule.ticks
 
     # Each target sums its incoming connections in this order: its own intra-connections, then
     # those of the network. Neither depends on the order the subnetworks are listed in, so
     # neither does the floating-point sum (design.md §6, order independence).
     connections = [c for s in subnets for c in s._connections] + list(connected)
-    horizons = dict.fromkeys(names, 0)
+    windows = [_window(c) for c in connections]
+    means = _means(connections, windows, schedule)
+    horizons = _horizons(names, connections, windows, schedule)
     connection_plans = []
     connection_params = []
-    for c in connections:
-        plan, params = _compile_connection(c, dt_base)
+    for c, n_w in zip(connections, windows, strict=True):
+        mean = None
+        if n_w > 1:
+            mean = [mp.window for mp in means[c.source.name]].index(n_w)
+        plan, params = _compile_connection(c, schedule, mean)
         connection_plans.append(plan)
         connection_params.append(params)
-        # The history a source keeps is sized by the longest delay anything reads it with.
-        longest = float(delays.to_ticks(np.asarray(c.max_delay), dt_base))
-        needed = delays.horizon(longest, ticks[c.source.name])
-        horizons[c.source.name] = max(horizons[c.source.name], needed)
 
     plans = []
     params = {}
@@ -114,13 +109,14 @@ def compile_network(
                 posts=_posts(s, [connections[k] for k in incoming]),
                 incoming=incoming,
                 horizon=horizons[s.name],
+                means=means[s.name],
                 noisy=bool(s.state_noise),
             )
         )
         theta = {name: jnp.asarray(v, dtype=float_dtype()) for name, v in s.parameters.items()}
         params[s.name] = SubnetParams(theta=theta, sigma=_sigma(s))
 
-    net = NetworkPlan(dt_base, superstep, tuple(plans), tuple(connection_plans))
+    net = NetworkPlan(schedule.dt_base, schedule.superstep, tuple(plans), tuple(connection_plans))
     return net, Params(subnets=params, connections=tuple(connection_params))
 
 
@@ -141,18 +137,85 @@ def complete(net: NetworkPlan, T: Time, warmup: Time | None) -> Plan:
     return Plan(network=net, run=RunPlan(n_run, n_samples), n_warmup=n_warmup)
 
 
+def _window(c: Connection) -> int:
+    """n_w of a `mean` bridge, `max(1, floor(T_w / Delta_src))` with `T_w` defaulting to the
+    target's dt; 1 for every other bridge, which reads single samples."""
+    if c.bridge != "mean":
+        return 1
+    window = c.target._dt if c.window is None else c.window
+    return max(1, math.floor(window / c.source._dt))
+
+
+def _longest(c: Connection, schedule: Schedule) -> float:
+    """The longest delay a connection may read with, in base ticks."""
+    return float(delays.to_ticks(np.asarray(c.max_delay), schedule.dt_base))
+
+
+def _means(
+    connections: Sequence[Connection], windows: Sequence[int], schedule: Schedule
+) -> dict[str, tuple[MeanPlan, ...]]:
+    """The windowed-mean buffers each subnetwork keeps: one per distinct n_w of the `mean`
+    bridges reading it, sized by their delays. A window of one sample is the history itself."""
+    longest: dict[str, dict[int, float]] = {name: {} for name in schedule.ticks}
+    for c, n_w in zip(connections, windows, strict=True):
+        if n_w > 1:
+            by_window = longest[c.source.name]
+            by_window[n_w] = max(by_window.get(n_w, 0.0), _longest(c, schedule))
+    return {
+        name: tuple(
+            MeanPlan(n_w, delays.horizon(by_window[n_w], schedule.ticks[name]))
+            for n_w in sorted(by_window)
+        )
+        for name, by_window in longest.items()
+    }
+
+
+def _horizons(
+    names: Sequence[str],
+    connections: Sequence[Connection],
+    windows: Sequence[int],
+    schedule: Schedule,
+) -> dict[str, int]:
+    """History entries per subnetwork; 0 for one nothing reads.
+
+    Sized by the longest delay anything reads it with, plus the widest averaging window: the
+    windowed means are derived from the history, and at t = 0 they are derived from the past it
+    holds, the oldest of them from `n_w - 1` samples further back.
+    """
+    longest = dict.fromkeys(names, -1.0)
+    widest = dict.fromkeys(names, 0)
+    for c, n_w in zip(connections, windows, strict=True):
+        source = c.source.name
+        longest[source] = max(longest[source], _longest(c, schedule))
+        if n_w > 1:
+            widest[source] = max(widest[source], n_w)
+    return {
+        name: 0
+        if longest[name] < 0
+        else delays.horizon(longest[name], schedule.ticks[name], widest[name])
+        for name in names
+    }
+
+
 def _compile_connection(
-    c: Connection, dt_base: Fraction
+    c: Connection, schedule: Schedule, mean: int | None
 ) -> tuple[ConnectionPlan, ConnectionParams]:
     if c.bridge is None and c.source._dt != c.target._dt:
         raise ConfigurationError(
             f"{c.label}: the source and target step at different rates, so bridge= is required"
         )
+    bridge = "floor" if c.bridge is None else c.bridge
     dtype = float_dtype()
-    delay_ticks = lengths = velocity = None
-    if c.delays is not None:
+    delay_ticks = lengths = velocity = static = None
+    if bridge in bridges.STATIC:
+        # Fixed at configure time, where rounding up can be checked against causality.
+        mode = "static"
+        ms = np.zeros(()) if c.delays is None and c.lengths is None else _delays_ms(c)
+        static = delays.to_ticks(ms, schedule.dt_base)
+        _check_causal(c, bridge, ms, static, schedule)
+    elif c.delays is not None:
         mode = "delays"
-        delay_ticks = jnp.asarray(delays.to_ticks(c.delays, dt_base), dtype=dtype)
+        delay_ticks = jnp.asarray(delays.to_ticks(c.delays, schedule.dt_base), dtype=dtype)
     elif c.lengths is not None:
         mode = "lengths"
         lengths = jnp.asarray(c.lengths, dtype=dtype)
@@ -169,8 +232,10 @@ def _compile_connection(
         port=c.target.model.input_ports.index(c.target_port),
         reference=c.reference,
         coupling=c.coupling,
-        bridge="floor" if c.bridge is None else c.bridge,
+        bridge=bridge,
         delays=mode,
+        static_delays=None if static is None else StaticArray.of(static),
+        mean=mean,
     )
     params = ConnectionParams(
         weights=jnp.asarray(c.weights, dtype=dtype),
@@ -179,6 +244,35 @@ def _compile_connection(
         velocity=velocity,
     )
     return plan, params
+
+
+def _delays_ms(c: Connection) -> np.ndarray:
+    if c.delays is not None:
+        return c.delays
+    assert c.lengths is not None and c.velocity is not None
+    return c.lengths / c.velocity
+
+
+def _check_causal(
+    c: Connection, bridge: str, ms: np.ndarray, ticks: np.ndarray, schedule: Schedule
+) -> None:
+    """`ceil` and `nearest` may round a read up to a source sample after the reader's own tick;
+    reject a delay for which they do, at any phase the target reads at (design.md §4.4)."""
+    m_src = schedule.ticks[c.source.name]
+    m_tgt = schedule.ticks[c.target.name]
+    for r in read_phases(m_tgt, m_src, schedule.superstep):
+        shape = (c.target.size, c.source.size)
+        causal = np.broadcast_to(bridges.is_causal(bridges.read(bridge, ticks, m_src, r), r), shape)
+        if not causal.all():
+            i, j = np.argwhere(~causal)[0]
+            tau = float(np.broadcast_to(ms, shape)[i, j])
+            raise ConfigurationError(
+                f"{c.label}: bridge '{bridge}' would read the source ahead of the target's own "
+                f"time, for the delay of {tau:g} ms from source node {j} to target node {i}: "
+                f"the target steps between the grid points of the slower source "
+                f"(dt = {timegrid.format_ms(c.source._dt)}). Use a delay of at least one source "
+                "step, or bridge 'floor' or 'linear'"
+            )
 
 
 def _sigma(s: Subnetwork) -> Array | None:

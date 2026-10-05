@@ -22,6 +22,14 @@ def write(buffer: Array, sample: Array, y: Array) -> Array:
     return lax.dynamic_update_index_in_dim(buffer, y, sample % buffer.shape[0], axis=0)
 
 
+def window_mean(buffer: Array, sample: Array, window: int) -> Array:
+    """The mean of samples `sample - window + 1 .. sample`, the half-open window `mean` reads
+    as sample `sample` (modeling.md, §Bridging). `sample` may carry leading axes, which the
+    result keeps: `(..., n_nodes, d_o)`."""
+    samples = sample[..., None] - window + 1 + jnp.arange(window)
+    return jnp.mean(buffer[samples % buffer.shape[0]], axis=-3)
+
+
 def gather(
     buffer: Array,
     newest: Array,

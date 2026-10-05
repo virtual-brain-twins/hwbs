@@ -8,9 +8,11 @@ recompiling.
 
 from dataclasses import dataclass
 from fractions import Fraction
+from functools import cached_property
 from typing import TYPE_CHECKING, Literal
 
 import jax
+import numpy as np
 
 from hwbs.connectivity.coupling import Coupling
 from hwbs.connectivity.select import PortSelection
@@ -20,6 +22,25 @@ from hwbs.typing import Array
 
 if TYPE_CHECKING:
     from hwbs.network.compile import NodeBatched
+
+
+@dataclass(frozen=True)
+class StaticArray:
+    """A NumPy array held in the static plan: hashed and compared by its bytes, so a change to
+    it recompiles."""
+
+    data: bytes
+    shape: tuple[int, ...]
+    dtype: str
+
+    @classmethod
+    def of(cls, array: np.ndarray) -> "StaticArray":
+        array = np.ascontiguousarray(array)
+        return cls(array.tobytes(), array.shape, array.dtype.str)
+
+    @cached_property
+    def array(self) -> np.ndarray:
+        return np.frombuffer(self.data, dtype=self.dtype).reshape(self.shape)
 
 
 @dataclass(frozen=True)
@@ -52,8 +73,23 @@ class ConnectionPlan:
     reference: PortSelection | None  # pi_tgt, iff the coupling needs_target
     coupling: Coupling
     bridge: str
-    # Which of the delay leaves `ConnectionParams` carries; 'none' reads the newest sample.
-    delays: Literal["none", "delays", "lengths"]
+    # Which of the delay leaves `ConnectionParams` carries; 'none' reads the newest sample, and
+    # 'static' the delays held in `static_delays` instead.
+    delays: Literal["none", "delays", "lengths", "static"]
+    # tau in base ticks, fixed at configure time: the `ceil` and `nearest` bridges only.
+    static_delays: StaticArray | None
+    # For a `mean` bridge averaging more than one sample, the windowed-mean buffer of the source
+    # it reads, an index into its `SubnetPlan.means`; None reads the history itself.
+    mean: int | None
+
+
+@dataclass(frozen=True)
+class MeanPlan:
+    """A windowed-mean signal derived from a subnetwork's history, for the `mean` bridge: its
+    sample `s` is the mean of the history's samples `s - n_w + 1 .. s`."""
+
+    window: int  # n_w, in samples of the subnetwork
+    horizon: int  # entries, sized by the delays of the connections reading it
 
 
 @dataclass(frozen=True)
@@ -68,6 +104,7 @@ class SubnetPlan:
     posts: tuple[PostFn | None, ...]  # h_post per input port; None is the identity
     incoming: tuple[int, ...]  # indices into NetworkPlan.connections of those targeting it
     horizon: int  # history entries; 0 when no connection reads this subnetwork
+    means: tuple[MeanPlan, ...]  # windowed-mean buffers derived from the history, by window
     # Whether the subnetwork draws, and so carries a PRNG key: state noise is set. Static, so a
     # deterministic network runs with no PRNG machinery at all.
     noisy: bool

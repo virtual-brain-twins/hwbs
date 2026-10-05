@@ -169,6 +169,11 @@ class TestConnectionSpec:
             ({"coupling": Difference(), "ref_port": "z"}, PortError, r"ref_port: \['z'\]"),
             ({"bridge": "cubic"}, ConfigurationError, "unknown bridge 'cubic'"),
             ({"window": 1.0}, ConfigurationError, "window= applies only to bridge='mean'"),
+            (
+                {"bridge": "mean", "window": 0.0},
+                ConfigurationError,
+                r"intra-connection 0 of subnetwork 'lin': window must be positive",
+            ),
             ({"coupling": "direct"}, TypeError, "must be a Coupling"),
         ],
     )
@@ -182,7 +187,6 @@ class TestConnectionSpec:
     @pytest.mark.parametrize(
         ("kwargs", "match"),
         [
-            ({"bridge": "linear"}, "bridge 'linear' is not supported yet"),
             ({"max_nnz": 10}, "sparse connectivity is not supported yet"),
             ({"weights": scipy.sparse.eye(3, format="csr")}, "sparse weights are not supported"),
         ],

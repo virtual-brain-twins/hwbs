@@ -7,6 +7,7 @@ network -- rates, the schedule, the horizon -- waits for `configure()`.
 
 import math
 from collections.abc import Sequence
+from fractions import Fraction
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -106,11 +107,13 @@ class Connection:
             raise ConfigurationError(
                 f"{where}: unknown bridge '{bridge}'; available are {list(bridges.BRIDGES)}"
             )
-        if bridge is not None and bridge not in bridges.IMPLEMENTED:
-            raise NotImplementedError(f"{where}: bridge '{bridge}' is not supported yet")
         if window is not None and bridge != "mean":
             raise ConfigurationError(f"{where}: window= applies only to bridge='mean'")
         self.bridge = bridge
+        # T_w; None is the default, the target's dt.
+        self.window: Fraction | None = (
+            None if window is None else as_time(window, f"{where}: window")
+        )
 
         if max_nnz is not None:
             raise NotImplementedError(f"{where}: sparse connectivity is not supported yet")

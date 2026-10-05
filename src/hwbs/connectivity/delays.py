@@ -44,11 +44,12 @@ def snap(ticks: Array) -> Array:
     return ticks + lax.stop_gradient(correction)
 
 
-def horizon(max_delay_ticks: float, source_ticks: int) -> int:
+def horizon(max_delay_ticks: float, source_ticks: int, window: int = 0) -> int:
     """History entries a source needs, counted in its own samples.
 
     `ceil(max_delay / Delta)` reaches the oldest sample a floor read can ask for; one more
     entry for the look-ahead a slower source holds, and one of margin so a write never lands on
-    the oldest entry still needed.
+    the oldest entry still needed. A `mean` bridge adds its window `n_w`: the windowed means it
+    reads are derived from the history, the oldest of them from `n_w - 1` samples further back.
     """
-    return math.ceil(max_delay_ticks / source_ticks) + 2
+    return math.ceil(max_delay_ticks / source_ticks) + window + 2

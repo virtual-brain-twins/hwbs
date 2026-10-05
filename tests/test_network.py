@@ -345,13 +345,6 @@ class TestConnect:
                 ConfigurationError,
                 r"weights has shape \(2, 3\); expected \(n_tgt, n_src\) = \(3, 2\)",
             ),
-            (
-                ("a", "e"),
-                ("b", "e"),
-                {"bridge": "mean"},
-                NotImplementedError,
-                "'mean' is not supported yet",
-            ),
         ],
     )
     def test_rejects(self, source, target, kwargs, error, match):
@@ -375,17 +368,7 @@ class TestConnect:
         with pytest.raises(TypeError, match=r"target= must be a pair"):
             net.connect(source=(a, "e"), target=("b", "e"), weights=np.ones((2, 2)))  # type: ignore[arg-type]
 
-    def test_different_rates_are_not_supported_yet(self):
-        slow = hwbs.Subnetwork(WilsonCowan(), name="slow", size=1, method="heun", dt=0.2)
-        net = hwbs.Network([_wc("fast", 1), slow])
-        with pytest.raises(
-            NotImplementedError,
-            match=r"different rates are not supported yet \('fast' at 0\.1 ms, 'slow' at 0\.2 ms\)",
-        ):
-            net.configure()
-
-    def test_rates_must_still_be_commensurate(self):
-        """The rate check of configure() comes first: it is a real error, not a later stage."""
+    def test_rates_must_be_commensurate(self):
         slow = hwbs.Subnetwork(WilsonCowan(), name="slow", size=1, method="heun", dt=0.25)
         with pytest.raises(hwbs.RateError, match=r"dt of subnetwork 'slow' = 0\.25 ms"):
             hwbs.Network([_wc("fast", 1), slow]).configure()

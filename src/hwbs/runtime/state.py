@@ -9,6 +9,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from hwbs import noise
+from hwbs.connectivity import history
 from hwbs.errors import ConfigurationError
 from hwbs.monitors.temporal import initial_ring
 from hwbs.typing import Array, ArrayLike, Key
@@ -28,6 +29,9 @@ class SubnetState:
     # Observables of the last `horizon` samples, sample s in slot s mod horizon; None when no
     # connection reads this subnetwork.
     history: Array | None  # (horizon, n_nodes, d_o)
+    # The windowed means derived from the history for the `mean` bridge, one per SubnetPlan.means
+    # and addressed the same way, sample s in slot s mod its own horizon.
+    means: tuple[Array, ...]  # (horizon, n_nodes, d_o)
     # Per monitor, its n_window newest reduced samples; None for one that keeps no ring.
     monitors: tuple[Array | None, ...]  # (n_window, n_nodes, n_channels)
     # The subnetwork's PRNG key, split once per step; None for one that does not draw. Riding
@@ -92,9 +96,25 @@ def initial_state(
             past = jnp.broadcast_to(y, (sp.horizon, *y.shape)) if sp.horizon else None
         monitors = tuple(initial_ring(mp, y) for mp in sp.monitors)
         subnets[sp.name] = SubnetState(
-            x=x, history=past, monitors=monitors, key=keys[sp.name] if sp.noisy else None
+            x=x,
+            history=past,
+            means=initial_means(sp, past),
+            monitors=monitors,
+            key=keys[sp.name] if sp.noisy else None,
         )
     return SimState(subnets=subnets, n=jnp.zeros((), dtype=tick_dtype()))
+
+
+def initial_means(sp: "SubnetPlan", past: Array | None) -> tuple[Array, ...]:
+    """The windowed means at t = 0, derived from the past the history holds exactly as the
+    loop derives them later -- which is what the history's extra `n_w` entries are for."""
+    means = []
+    for mp in sp.means:
+        assert past is not None, f"subnetwork '{sp.name}' keeps windowed means but no history"
+        samples = jnp.arange(1 - mp.horizon, 1)
+        values = history.window_mean(past, samples, mp.window)
+        means.append(values[jnp.argsort(samples % mp.horizon)])
+    return tuple(means)
 
 
 def _check_history_names(
@@ -197,12 +217,22 @@ def check_state(net: "NetworkPlan", state: SimState) -> SimState:
         where = f"subnetwork '{sp.name}'"
         x = _checked(sub.x, (sp.size, sp.n_state), f"a state for {where}")
         assert x is not None
-        history = None
+        past = None
         if sp.horizon:
             shape = (sp.horizon, sp.size, sp.n_outputs)
-            history = _checked(sub.history, shape, f"a history for {where}")
+            past = _checked(sub.history, shape, f"a history for {where}")
         elif sub.history is not None:
             _checked(sub.history, None, f"a history for {where}")
+        if len(sub.means) != len(sp.means):
+            raise ConfigurationError(
+                f"state= holds {len(sub.means)} windowed-mean buffer(s) for {where}, which "
+                f"keeps {len(sp.means)}. Was it produced by this network, configured as it is now?"
+            )
+        means = []
+        for mp, m in zip(sp.means, sub.means, strict=True):
+            mean = _checked(m, (mp.horizon, sp.size, sp.n_outputs), f"a windowed mean for {where}")
+            assert mean is not None
+            means.append(mean)
         if len(sub.monitors) != len(sp.monitors):
             raise ConfigurationError(
                 f"state= holds {len(sub.monitors)} monitor state(s) for {where}, which has "
@@ -213,7 +243,11 @@ def check_state(net: "NetworkPlan", state: SimState) -> SimState:
             shape = None if mp.accumulates else (mp.n_window, sp.size, mp.selection.n_channels)
             monitors.append(_checked(ring, shape, f"a state for monitor {k} of {where}"))
         subnets[sp.name] = SubnetState(
-            x=x, history=history, monitors=tuple(monitors), key=_checked_key(sp, sub.key, where)
+            x=x,
+            history=past,
+            means=tuple(means),
+            monitors=tuple(monitors),
+            key=_checked_key(sp, sub.key, where),
         )
     return SimState(subnets=subnets, n=jnp.asarray(state.n, dtype=tick_dtype()))
 

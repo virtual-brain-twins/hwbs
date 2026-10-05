@@ -63,11 +63,17 @@ def _input(
         cp = plan.connections[c]
         weights = params.connections[c].weights
         m_src = plan.subnet(cp.source).ticks
-        buffer = incoming[cp.source].history
+        source = incoming[cp.source]
+        buffer = source.history if cp.mean is None else source.means[cp.mean]
         assert buffer is not None, f"{cp.label}: the source keeps no history"
 
         newest = history.newest_sample(tick, m_src)
-        src = history.gather(buffer, newest, offsets[c][phase % m_src], cp.selection)
+        read = offsets[c][phase % m_src]
+        src = history.gather(buffer, newest, read.offsets, cp.selection)
+        if read.weight is not None:
+            assert read.upper is not None
+            upper = history.gather(buffer, newest, read.upper, cp.selection)
+            src = src + read.weight * (upper - src)
         src = jnp.broadcast_to(src, weights.shape)
         tgt = None
         if cp.reference is not None:

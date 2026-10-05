@@ -376,7 +376,8 @@ most for the ordinary tractography pairing of a dense `lengths` matrix with a sp
 q_ij = (n - tau_ij) / m_S      floor(q) picks the sample, q - floor(q) is the fraction
 ```
 
-`floor`, `ceil`, `nearest` and `mean` round `q`; `linear` weighs the pair. Dividing by the
+`floor`, `ceil`, `nearest` and `mean` round `q`; `linear` weighs the pair. `nearest` breaks a
+tie towards the earlier sample, the one that is never ahead of the reader. Dividing by the
 integer `m_S` rather than by a float step is what keeps a delay that is a whole number of source
 steps — `$\tau = 5.0$` against `$\Delta_{src} = 0.1$` — landing on sample 50 exactly rather than
 on 49.9999.
@@ -431,6 +432,14 @@ and then gathered with integer offsets exactly like `floor`. With the default
 `$T_w = \Delta_{tgt}$` that is one buffer per (source, distinct target rate) actually used, and
 none at all if no connection uses `mean`.
 
+The derived buffer is keyed by `n_w` rather than by `$T_w$`, since that is all the mean depends
+on, and a window of one sample is the history itself: `n_w = 1` keeps no buffer and reads the
+history, as `floor` does. Each buffer is a ring like the history, addressed by the same absolute
+sample index, with a horizon of its own, `ceil(max_delay / $\Delta$) + 2` over the `mean`
+connections reading it. At `t = 0` it is derived from the past the history holds, exactly as the
+loop derives it later — which is what the history's `n_w` extra entries are for, and why an
+explicit `history=` determines the windowed means as well.
+
 **Only `linear` may read ahead.** The value a bridge delivers must belong to a tick at or
 before `n`, the reading step's own tick: no step is driven by a source value from its own
 future, even when the buffer holds one. `linear` satisfies this by construction — it evaluates
@@ -441,7 +450,15 @@ belong to a tick after `n`. They are safe when every target tick falls on the so
 that is, when the source is not the slower of the two — or when the delay is at least one
 source step, since then a source sample always lies between `n - $\tau_{ij}$` and `n`. Tick
 phases are static, and so, for these two bridges, are the delays, so `configure()` can decide
-this and reject the unsafe combination rather than silently degrading to `floor`.
+this and reject the unsafe combination rather than silently degrading to `floor`. What it
+checks is the exact condition rather than that sufficient one — the rounded sample's tick is at
+or before `n` at every phase the target reads at — so `nearest` also takes a delay of half a
+source step, for which it always rounds back.
+
+`linear` at a grid point reads its lower sample with weight one and its upper with weight zero.
+The upper is then a sample that need not exist yet, so its offset is clamped to the newest; the
+weight is exactly zero, the result is the lower sample bitwise, and `linear` agrees with `floor`
+wherever the read lands on the source grid.
 
 A dense delayed gather is `take_along_axis` over the prologue's index matrix followed by a
 reduction over the source axis, `$O(n_{tgt} n_{src})$` per connection per step, which is fine at
@@ -552,9 +569,9 @@ of fixed shape to stack.
 
 ### 4.7 State, initial conditions and results
 
-`SimState` is a pytree: per subnetwork the state `(n_nodes, d_s)`, the observable ring buffer,
-monitor states and, where §4.5 calls for one, a PRNG key; plus the
-windowed-mean buffers of §4.4 and the tick counter.
+`SimState` is a pytree: per subnetwork the state `(n_nodes, d_s)`, the observable ring buffer
+and the windowed-mean buffers of §4.4 derived from it, monitor states and, where §4.5 calls for
+one, a PRNG key; plus the tick counter.
 
 Initial conditions are passed as `init={subnetwork_name: ...}` — by name, as §1.5 asks, not as
 a positional list — each entry an `(n_nodes, d_s)` array, a dict `{state_var: scalar or (n,)}`,
@@ -712,7 +729,7 @@ code rather than scan iterations.
 
 Mutually prime `$m_i$` blow `L` up — `$m = \{1, 7, 11, 13\}$` gives `L = 1001` — and XLA compile
 time grows superlinearly with it. Past a limit on `L`, a module constant of order 1024 that
-admits every rate combination anyone actually wants, `configure()` **rejects** rather than
+admits every rate combination anyone actually wants (`MAX_SUPERSTEP` in `network/schedule.py`), `configure()` **rejects** rather than
 falling back: a `RateError` naming the two steps and asking for one to be made a multiple of the
 other. Such a combination is a modeling accident in this domain, and the min-`$\Delta$` rule
 already pushes steps towards dividing each other; the one `$\Delta$` a user cannot change is a
