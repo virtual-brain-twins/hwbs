@@ -32,15 +32,33 @@ def step_subnetwork(
     theta = subnet.theta
     x = incoming[sp.name].x
     key = incoming[sp.name].key
-    k_state = None
+    k_state = k_input = k_model = None
     if key is not None:
-        # One split per step, into the carried key and one per consumer; state noise is the
-        # only consumer so far.
-        key, k_state = jax.random.split(key)
+        # One split per step, into the carried key and one per consumer present, in a fixed
+        # order; which are present is static, and so is the arity (design.md §4.5).
+        consumers = (sp.state_noise, sp.input_noise, sp.stochastic)
+        key, *drawn = jax.random.split(key, 1 + sum(consumers))
+        k_state, k_input, k_model = (drawn.pop(0) if present else None for present in consumers)
+
     u = _input(plan, sp, params, offsets, incoming, tick, phase, x, theta)
-    x_next = sp.stepper(
-        sp.dynamics.dfun, x, theta, lambda s: u, float(sp.dt), subnet.sigma, k_state
-    )
+    if k_input is not None:
+        # Outside h_post, per step, and not scaled by sqrt(dt) (modeling.md).
+        assert subnet.sigma_in is not None
+        u = u + subnet.sigma_in * jax.random.normal(k_input, u.shape, u.dtype)
+
+    dt = float(sp.dt)
+    if sp.discrete:
+        x_next = sp.stepper(
+            lambda x, theta, u: sp.dynamics.step(x, theta, u, k_model),
+            x,
+            theta,
+            lambda s: u,
+            dt,
+            subnet.sigma,
+            k_state,
+        )
+    else:
+        x_next = sp.stepper(sp.dynamics.dfun, x, theta, lambda s: u, dt, subnet.sigma, k_state)
     return x_next, sp.dynamics.observe(x_next, theta), key
 
 

@@ -72,9 +72,11 @@ class DiscreteModel(Protocol):
     param_spec: Mapping[str, ParamSpec]
     additive_ports: Mapping[str, str]
     dt: Time  # intrinsic, read-only, ms
+    # Whether F draws. A model that does is given a key per node and step; one that does not is
+    # given None, so a deterministic network carries no PRNG machinery at all (design.md §4.5).
+    stochastic: bool = False
 
-    # Takes a key because F may itself be probabilistic.
-    def step(self, x: Array, theta: Theta, u: Array, key: Key) -> Array: ...
+    def step(self, x: Array, theta: Theta, u: Array, key: Key | None) -> Array: ...
 
     def observe(self, x: Array, theta: Theta) -> Array: ...
 

@@ -1,8 +1,13 @@
 """Analytic references. Infrastructure for the tests, not tests themselves."""
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 import scipy.integrate
 import scipy.linalg
+
+import hwbs
+from hwbs.models import ParamSpec
 
 # A damped rotation, 1/ms: oscillatory enough that a stepper's phase error shows, damped
 # enough that nothing grows. Period ~6.3 ms.
@@ -50,3 +55,32 @@ def linear_dde_solution(
         pieces.append(sol.sol)
         start = float(sol.y[0, -1])
     return np.array([past(tk) for tk in t])
+
+
+class LinearMap(hwbs.DiscreteModel):
+    """x_{k+1} = a x_k + u_k + c eta_k, y = x: the discrete-time analytic reference.
+
+    `a` and `c` are per-node parameters; `c eta` is the model's own draw, made only when it is
+    built `stochastic`, and is how a probabilistic F is tested. Its stationary variance is
+    `c^2 / (1 - a^2)`, and each noise source adds its own per-step variance to the numerator.
+    The input enters through a non-additive port, so the state variable is named directly.
+    """
+
+    state_vars = ("x",)
+    input_ports = ("u",)
+    output_ports = ("x",)
+    additive_ports = {}  # noqa: RUF012
+
+    def __init__(self, dt=1.0, stochastic=False):
+        self.dt = dt
+        self.stochastic = stochastic
+        self.param_spec = {"a": ParamSpec(default=0.5), "c": ParamSpec(default=0.0)}
+
+    def step(self, x, theta, u, key):
+        x_next = theta["a"] * x + u
+        if key is None:
+            return x_next
+        return x_next + theta["c"] * jax.random.normal(key, x.shape, x.dtype)
+
+    def observe(self, x, theta):
+        return jnp.asarray(x)

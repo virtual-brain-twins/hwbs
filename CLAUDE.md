@@ -111,7 +111,7 @@ x64 matters: at float32 the convergence tests measure the floor, not the method.
 
 ## Current state
 
-**M0–M4 are implemented**: `timegrid`, model protocols, `Linear` and `WilsonCowan`,
+**M0–M5 are implemented**: `timegrid`, model protocols, `Linear` and `WilsonCowan`,
 Euler/Heun, `Result`, warm-up and `state=` continuation (M0); observable ring buffers,
 intra-subnetwork connections with dynamic delays resolved in the prologue, `Coupling`/`Direct`,
 the `(n_tgt, K)` gather at `K = n_src`, `set_post`, an explicit `history=`, and
@@ -120,7 +120,10 @@ the `(n_tgt, K)` gather at `K = n_src`, `set_post`, an explicit `history=`, and
 `simulate(key=)` (M2); several subnetworks, `Network.connect` (M3); the multi-rate schedule
 (`network/schedule.py`, superstep up to `MAX_SUPERSTEP`), all five bridges -- `ceil`/`nearest`
 with static delays and a configure-time causality check, `linear`, and `mean` through
-windowed-mean buffers derived from the history (M4).
+windowed-mean buffers derived from the history (M4); discrete-time models with a
+pass-through stepper (`integrate/discrete.py`) and a `stochastic` flag for a probabilistic `F`,
+input noise (`set_input_noise`), and the provisional Dreamer-style `RSSM` with its `.npz` loader
+(`models/ann/rssm.py`), warm-up being the way to its latent init (M5).
 Features of later stages are rejected explicitly (`NotImplementedError`) rather than absent
-silently: discrete-time models, sparse weights.
-Work proceeds by the stages in [design.md §7](docs/design.md); M5 is next.
+silently: sparse weights.
+Work proceeds by the stages in [design.md §7](docs/design.md); M6 is next.

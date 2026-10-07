@@ -1,8 +1,9 @@
-"""State-noise amplitudes and PRNG keys (design.md §4.5).
+"""Noise amplitudes and PRNG keys (design.md §4.5).
 
 Sigma is diagonal in v1: one diffusion coefficient per state variable, in
 [state] * ms^-1/2, possibly varying across nodes. It is consumed inside the stepper, which
-owns the sqrt(dt) scaling.
+owns the sqrt(dt) scaling. The input noise sigma_in of a discrete-time model is a per-step
+amplitude in the units of its port, added after h_post.
 """
 
 from collections.abc import Iterable
@@ -12,14 +13,14 @@ import jax.numpy as jnp
 import numpy as np
 
 from hwbs.errors import ConfigurationError, PortError
-from hwbs.models.base import ContinuousModel
+from hwbs.models.base import ContinuousModel, DiscreteModel
 from hwbs.typing import ArrayLike, Key
 
 # The root key when `simulate()` is given none: runs are reproducible unless asked otherwise.
 DEFAULT_SEED = 0
 
 
-def state_variable(model: ContinuousModel, name: str, where: str) -> str:
+def state_variable(model: ContinuousModel | DiscreteModel, name: str, where: str) -> str:
     """The state variable a `set_state_noise` handle names.
 
     A name is read as an input port where the model has one by that name -- a handle on the

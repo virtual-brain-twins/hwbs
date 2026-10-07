@@ -5,6 +5,7 @@ from types import MappingProxyType
 
 from hwbs.integrate.base import Stepper
 from hwbs.integrate.deterministic import euler, heun, rk4
+from hwbs.integrate.discrete import discrete
 from hwbs.integrate.stochastic import euler_maruyama, heun_stochastic
 
 STEPPERS: Mapping[str, Stepper] = MappingProxyType(
@@ -31,6 +32,7 @@ __all__ = [
     "STOCHASTIC",
     "STOCHASTIC_COUNTERPART",
     "Stepper",
+    "discrete",
     "euler",
     "euler_maruyama",
     "heun",

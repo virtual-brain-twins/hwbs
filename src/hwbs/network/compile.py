@@ -13,8 +13,8 @@ from hwbs.connectivity import bridge as bridges
 from hwbs.connectivity import delays
 from hwbs.connectivity.connection import Connection
 from hwbs.errors import ConfigurationError
-from hwbs.integrate import STEPPERS
-from hwbs.models.base import ContinuousModel
+from hwbs.integrate import STEPPERS, discrete
+from hwbs.models.base import ContinuousModel, DiscreteModel
 from hwbs.models.params import warn_out_of_range
 from hwbs.monitors import select
 from hwbs.monitors.temporal import resolve_timing
@@ -36,7 +36,7 @@ from hwbs.network.schedule import build as build_schedule
 from hwbs.network.subnetwork import Subnetwork
 from hwbs.ports import PostFn
 from hwbs.runtime.state import float_dtype
-from hwbs.typing import Array, Theta, Time
+from hwbs.typing import Array, Key, Theta, Time
 
 
 @dataclass(frozen=True)
@@ -48,10 +48,24 @@ class NodeBatched:
     identity.
     """
 
-    model: ContinuousModel
+    model: ContinuousModel | DiscreteModel
+
+    @property
+    def discrete(self) -> bool:
+        return isinstance(self.model, DiscreteModel)
 
     def dfun(self, x: Array, theta: Theta, u: Array) -> Array:
+        assert isinstance(self.model, ContinuousModel)
         return jax.vmap(self.model.dfun)(x, theta, u)
+
+    def step(self, x: Array, theta: Theta, u: Array, key: Key | None) -> Array:
+        """F for every node; a probabilistic F gets a key of its own per node."""
+        model = self.model
+        assert isinstance(model, DiscreteModel)
+        if key is None:
+            return jax.vmap(lambda x, theta, u: model.step(x, theta, u, None))(x, theta, u)
+        keys = jax.random.split(key, x.shape[0])
+        return jax.vmap(model.step)(x, theta, u, keys)
 
     def observe(self, x: Array, theta: Theta) -> Array:
         return jax.vmap(self.model.observe)(x, theta)
@@ -104,17 +118,19 @@ def compile_network(
                 dt=s._dt,
                 ticks=ticks[s.name],
                 dynamics=NodeBatched(s.model),
-                stepper=STEPPERS[s.method],
+                stepper=discrete if s.method is None else STEPPERS[s.method],
                 monitors=tuple(_monitor_plan(s, k) for k in range(s.n_monitors)),
                 posts=_posts(s, [connections[k] for k in incoming]),
                 incoming=incoming,
                 horizon=horizons[s.name],
                 means=means[s.name],
-                noisy=bool(s.state_noise),
+                state_noise=bool(s.state_noise),
+                input_noise=bool(s.input_noise),
+                stochastic=isinstance(s.model, DiscreteModel) and bool(s.model.stochastic),
             )
         )
         theta = {name: jnp.asarray(v, dtype=float_dtype()) for name, v in s.parameters.items()}
-        params[s.name] = SubnetParams(theta=theta, sigma=_sigma(s))
+        params[s.name] = SubnetParams(theta=theta, sigma=_sigma(s), sigma_in=_sigma_in(s))
 
     net = NetworkPlan(schedule.dt_base, schedule.superstep, tuple(plans), tuple(connection_plans))
     return net, Params(subnets=params, connections=tuple(connection_params))
@@ -283,6 +299,14 @@ def _sigma(s: Subnetwork) -> Array | None:
     return jnp.asarray(np.stack(columns, axis=-1), dtype=float_dtype())
 
 
+def _sigma_in(s: Subnetwork) -> Array | None:
+    """sigma_in, one column per input port, zero where none is set."""
+    if not s.input_noise:
+        return None
+    columns = [s.input_noise.get(port, np.zeros(s.size)) for port in s.model.input_ports]
+    return jnp.asarray(np.stack(columns, axis=-1), dtype=float_dtype())
+
+
 def _posts(s: Subnetwork, incoming: Sequence[Connection]) -> tuple[PostFn | None, ...]:
     """h_post per input port, checked: only a port something couples into may transform its
     input, since the runtime applies post unconditionally and h_post(0) would be injected."""
@@ -328,7 +352,7 @@ def _monitor_plan(s: Subnetwork, k: int) -> MonitorPlan:
     return MonitorPlan(selection, dt, n_dt, n_window, n_ahead, s._dt)
 
 
-def _check_model_shapes(model: ContinuousModel, where: str) -> None:
+def _check_model_shapes(model: ContinuousModel | DiscreteModel, where: str) -> None:
     """Trace the single-node functions abstractly, so a shape bug is reported by name here
     rather than as a broadcasting error deep inside the scan."""
     dtype = float_dtype()
@@ -337,11 +361,17 @@ def _check_model_shapes(model: ContinuousModel, where: str) -> None:
     theta = {name: jax.ShapeDtypeStruct((), dtype) for name in model.param_spec}
     label = f"{where}: {type(model).__name__}"
 
-    dx = jax.eval_shape(model.dfun, x, theta, u)
-    if dx.shape != x.shape:
+    if isinstance(model, DiscreteModel):
+        key = jax.random.key(0) if model.stochastic else None
+        dx = jax.eval_shape(model.step, x, theta, u, key)
+        name = "step"
+    else:
+        dx = jax.eval_shape(model.dfun, x, theta, u)
+        name = "dfun"
+    if getattr(dx, "shape", None) != x.shape:
         raise ConfigurationError(
-            f"{label}.dfun returns shape {dx.shape} for one node; expected {x.shape}, one "
-            "entry per state variable"
+            f"{label}.{name} returns shape {getattr(dx, 'shape', None)} for one node; expected "
+            f"{x.shape}, one entry per state variable"
         )
     y = jax.eval_shape(model.observe, x, theta)
     expected = (len(model.output_ports),)

@@ -1,5 +1,7 @@
 """Validation of the spec objects: Subnetwork and Network construction, set_monitors."""
 
+from fractions import Fraction
+
 import numpy as np
 import pytest
 
@@ -68,12 +70,31 @@ class TestSubnetwork:
         assert _wc(size=np.int64(3)).size == 3
 
     def test_rejects_non_model(self):
-        with pytest.raises(TypeError, match="must be a ContinuousModel"):
+        with pytest.raises(TypeError, match="must be a ContinuousModel or a DiscreteModel"):
             hwbs.Subnetwork(object(), name="x", size=1, method="euler", dt=1.0)  # type: ignore[arg-type]
 
-    def test_discrete_models_are_not_supported_yet(self):
-        with pytest.raises(NotImplementedError, match="discrete-time"):
-            hwbs.Subnetwork(_Discrete(), name="rnn", size=1)
+    def test_discrete_model_brings_its_dt(self):
+        subnet = hwbs.Subnetwork(_Discrete(), name="rnn", size=1)
+        assert subnet.dt == 20.0
+        assert subnet.method is None
+        assert subnet.discrete
+        assert repr(subnet) == "Subnetwork(_Discrete, name='rnn', size=1, dt=20.0)"
+        # The same dt, however spelled, is no conflict.
+        assert hwbs.Subnetwork(_Discrete(), name="rnn", size=1, dt=Fraction(20)).dt == 20.0
+
+    @pytest.mark.parametrize(
+        ("kwargs", "match"),
+        [
+            ({"dt": 10.0}, r"dt = 10.0 ms conflicts with the intrinsic dt = 20.0 ms"),
+            (
+                {"method": "euler"},
+                "a discrete-time model is not integrated, so it takes no method=",
+            ),
+        ],
+    )
+    def test_discrete_model_rejects(self, kwargs, match):
+        with pytest.raises(ConfigurationError, match=match):
+            hwbs.Subnetwork(_Discrete(), name="rnn", size=1, **kwargs)
 
 
 class TestSetMonitors:

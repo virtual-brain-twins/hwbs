@@ -105,9 +105,20 @@ class SubnetPlan:
     incoming: tuple[int, ...]  # indices into NetworkPlan.connections of those targeting it
     horizon: int  # history entries; 0 when no connection reads this subnetwork
     means: tuple[MeanPlan, ...]  # windowed-mean buffers derived from the history, by window
-    # Whether the subnetwork draws, and so carries a PRNG key: state noise is set. Static, so a
-    # deterministic network runs with no PRNG machinery at all.
-    noisy: bool
+    # What the subnetwork draws for, each a consumer of its PRNG key: state noise, input noise,
+    # a probabilistic F. Static, so a deterministic network runs with no PRNG machinery at all.
+    state_noise: bool
+    input_noise: bool
+    stochastic: bool  # the model's own F draws
+
+    @property
+    def noisy(self) -> bool:
+        """Whether the subnetwork draws at all, and so carries a key."""
+        return self.state_noise or self.input_noise or self.stochastic
+
+    @property
+    def discrete(self) -> bool:
+        return self.dynamics.discrete
 
     @property
     def n_state(self) -> int:
@@ -167,6 +178,9 @@ class SubnetParams:
     # Diagonal of Sigma, [state] * ms^-1/2, (n_nodes, d_s); zero where no noise is set. None
     # without state noise.
     sigma: Array | None
+    # sigma_in, per step in the units of each port, (n_nodes, d_I); zero where no noise is set.
+    # None without input noise, which only a discrete-time model has.
+    sigma_in: Array | None
 
 
 @jax.tree_util.register_dataclass

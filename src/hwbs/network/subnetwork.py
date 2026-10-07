@@ -18,7 +18,7 @@ from hwbs.monitors import select
 from hwbs.monitors.temporal import TemporalAverage, resolve_timing
 from hwbs.noise import amplitude, state_variable
 from hwbs.ports import Post, PostFn, resolve_post
-from hwbs.timegrid import as_time
+from hwbs.timegrid import as_time, format_ms
 from hwbs.typing import ArrayLike, PortName, Time
 
 if TYPE_CHECKING:
@@ -29,7 +29,8 @@ class Subnetwork:
     """A group of nodes sharing one model, one integration method and one time step.
 
     Per-node parameters are given by name: a scalar broadcasts over nodes, an array must be
-    `(size,)`. A continuous-time model requires `method` and `dt` (ms).
+    `(size,)`. A continuous-time model requires `method` and `dt` (ms); a discrete-time model
+    steps at its own intrinsic `dt` and takes neither.
     """
 
     def __init__(
@@ -45,38 +46,62 @@ class Subnetwork:
         if not isinstance(name, str) or not name:
             raise ConfigurationError(f"subnetwork name must be a non-empty string, got {name!r}")
         where = f"subnetwork '{name}'"
-        if isinstance(model, DiscreteModel):
-            raise NotImplementedError(f"{where}: discrete-time models are not supported yet")
-        if not isinstance(model, ContinuousModel):
-            raise TypeError(f"{where}: model must be a ContinuousModel, got {type(model).__name__}")
+        if not isinstance(model, DiscreteModel | ContinuousModel):
+            raise TypeError(
+                f"{where}: model must be a ContinuousModel or a DiscreteModel, got "
+                f"{type(model).__name__}"
+            )
         validate_model(model)
         if isinstance(size, bool) or not isinstance(size, int | np.integer) or size < 1:
             raise ConfigurationError(f"{where}: size must be a positive integer, got {size!r}")
 
-        if method is None or dt is None:
-            raise ConfigurationError(f"{where}: a continuous-time model needs both method= and dt=")
-        if method not in STEPPERS:
-            raise ConfigurationError(
-                f"{where}: unknown method '{method}'; available are {sorted(STEPPERS)}"
-            )
+        if isinstance(model, DiscreteModel):
+            # The step of a trained model is its training sampling interval: not ours to choose.
+            if method is not None:
+                raise ConfigurationError(
+                    f"{where}: a discrete-time model is not integrated, so it takes no method="
+                )
+            intrinsic = as_time(model.dt, f"dt of model {type(model).__name__}")
+            if dt is not None and as_time(dt, f"dt of {where}") != intrinsic:
+                raise ConfigurationError(
+                    f"{where}: dt = {format_ms(as_time(dt, 'dt'))} conflicts with the intrinsic "
+                    f"dt = {format_ms(intrinsic)} of the discrete-time model "
+                    f"{type(model).__name__}; omit dt="
+                )
+            self._dt: Fraction = intrinsic
+        else:
+            if method is None or dt is None:
+                raise ConfigurationError(
+                    f"{where}: a continuous-time model needs both method= and dt="
+                )
+            if method not in STEPPERS:
+                raise ConfigurationError(
+                    f"{where}: unknown method '{method}'; available are {sorted(STEPPERS)}"
+                )
+            self._dt = as_time(dt, f"dt of {where}")
 
         self._model = model
         self._name = name
         self._size = int(size)
         self._method = method
-        self._dt: Fraction = as_time(dt, f"dt of {where}")
         self._parameters = resolve_parameters(model.param_spec, parameters or {}, self._size, where)
         self._monitors: tuple[TemporalAverage, ...] = ()
         self._connections: list[Connection] = []
         self._posts: dict[PortName, PostFn | None] = {}
         self._state_noise: dict[str, np.ndarray] = {}
+        self._input_noise: dict[PortName, np.ndarray] = {}
         self._network: Network | None = None
         # Bumped by every mutation, so a network knows when its cached plan is stale.
         self._revision = 0
 
     @property
-    def model(self) -> ContinuousModel:
+    def model(self) -> ContinuousModel | DiscreteModel:
         return self._model
+
+    @property
+    def discrete(self) -> bool:
+        """Whether the model is a discrete-time one."""
+        return isinstance(self._model, DiscreteModel)
 
     @property
     def name(self) -> str:
@@ -87,7 +112,8 @@ class Subnetwork:
         return self._size
 
     @property
-    def method(self) -> str:
+    def method(self) -> str | None:
+        """The integration method; None for a discrete-time model, which is not integrated."""
         return self._method
 
     @property
@@ -123,6 +149,12 @@ class Subnetwork:
         """The diffusion coefficient of each state variable given noise, `(size,)` per name, in
         [state] * ms^-1/2."""
         return MappingProxyType(self._state_noise)
+
+    @property
+    def input_noise(self) -> Mapping[PortName, np.ndarray]:
+        """The per-step amplitude of the noise on each input port given some, `(size,)` per
+        port, in the units of the port."""
+        return MappingProxyType(self._input_noise)
 
     def set_monitors(self, *monitors: TemporalAverage) -> None:
         """Replace the monitor list. Port names and time steps are checked here."""
@@ -205,12 +237,12 @@ class Subnetwork:
         state variable it feeds, not input noise, so h_post does not apply -- or else a state
         variable. `sigma` is in [state] * ms^-1/2, so the noise accumulated over a fixed interval
         does not depend on dt; a scalar broadcasts over nodes, a `(size,)` array gives it per
-        node. Noise needs a stochastic method.
+        node. Noise needs a stochastic method, unless the model is a discrete-time one.
         """
         where = f"subnetwork '{self._name}'"
         var = state_variable(self._model, name, where)
         value = amplitude(sigma, self._size, f"{where}, state noise on '{name}'")
-        if self._method not in STOCHASTIC:
+        if self._method is not None and self._method not in STOCHASTIC:
             counterpart = STOCHASTIC_COUNTERPART.get(self._method)
             instead = f"'{counterpart}'" if counterpart else f"one of {sorted(STOCHASTIC)}"
             raise ConfigurationError(
@@ -220,8 +252,32 @@ class Subnetwork:
         self._state_noise[var] = value
         self._revision += 1
 
+    def set_input_noise(self, port: PortName, *, sigma: ArrayLike) -> None:
+        """Add noise to an input port of a discrete-time model: `sigma * eta`, eta standard
+        normal per node and step, after h_post.
+
+        `sigma` is a per-step amplitude in the units of the port, with no sqrt(dt): a trained
+        model's dt is fixed. A scalar broadcasts over nodes, a `(size,)` array gives it per node.
+        A port nothing couples into may carry it, and is then driven by the noise alone.
+        """
+        where = f"subnetwork '{self._name}'"
+        if not self.discrete:
+            # A continuous-time port is generally consumed non-linearly, and the SDE formalism
+            # gives a non-linear function of white noise no meaning (modeling.md).
+            raise ConfigurationError(
+                f"{where}: input noise is for discrete-time models only; for a continuous-time "
+                "model, set state noise on the state variable instead (set_state_noise)"
+            )
+        if port not in self._model.input_ports:
+            raise PortError(
+                f"{where}: '{port}' not among the input ports {list(self._model.input_ports)}"
+            )
+        self._input_noise[port] = amplitude(sigma, self._size, f"{where}, input noise on '{port}'")
+        self._revision += 1
+
     def __repr__(self) -> str:
+        method = "" if self._method is None else f"method='{self._method}', "
         return (
             f"Subnetwork({type(self._model).__name__}, name='{self._name}', size={self._size}, "
-            f"method='{self._method}', dt={self.dt})"
+            f"{method}dt={self.dt})"
         )

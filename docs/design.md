@@ -113,7 +113,8 @@ plotting, multi-device sharding.
   `Subnetwork` is built, a monitor's `dt`, `window` and `align` against the subnetwork
   `$\Delta$` at `set_monitors`, a connection's delays against its own `max_delay` when it is
   declared, state noise against the model's ports and the subnetwork's stepper at
-  `set_state_noise`); the rest happens at `configure()`. Errors quote user-facing names.
+  `set_state_noise`, input noise against the model's ports and formalism at `set_input_noise`);
+  the rest happens at `configure()`. Errors quote user-facing names.
 
 **Checked at `configure()`:** subnetwork names unique — `Result` indexing and the PRNG key
 derivation (§4.5) both rest on it; every `$\Delta$` an integer multiple of the smallest, and the
@@ -124,7 +125,7 @@ declared `max_delay` of its connection (again, for delays supplied after declara
 `T` and `warmup` integer multiples of the superstep, and `T` an integer
 multiple of every monitor `dt`; weight and delay matrix shapes `$(n_{tgt}, n_{src})$`, and for
 a sparse `$W^c$` its edge count within the declared `max_nnz` and its support contained in that
-of `lengths` / `delays` (§4.8); input noise only on discrete-time models;
+of `lengths` / `delays` (§4.8);
 `ref_port` present iff the coupling has `needs_target`; identity `$h^m_{post}$` on ports with
 no couplings; initial state and any explicit history matching the model and the computed
 horizon.
@@ -217,8 +218,9 @@ class ContinuousModel(Protocol):
 class DiscreteModel(Protocol):
     ...                                  # same attributes
     dt: Time                             # intrinsic, read-only, ms
+    stochastic: bool = False             # whether F draws
 
-    def step(self, x: Array, theta: Theta, u: Array, key: Key) -> Array: ...
+    def step(self, x: Array, theta: Theta, u: Array, key: Key | None) -> Array: ...
     def observe(self, x: Array, theta: Theta) -> Array: ...
 ```
 
@@ -236,7 +238,28 @@ leading node axis. `additive_ports` is what makes `set_state_noise(port)` checka
 being a mapping rather than a set, it also says *which* diagonal entry of `$\Sigma_i$` the port
 names.
 
-`DiscreteModel.step` takes a key because `$F$` may be probabilistic.
+`DiscreteModel.step` takes a key because `$F$` may be probabilistic. A model says whether it
+is with `stochastic`: one that is gets a key of its own per node and step (§4.5), one that is not
+gets `None`, so that a network of deterministic models carries no PRNG machinery at all. A
+discrete subnetwork's stepper is a pass-through (`integrate/discrete.py`): it calls `$F$` and adds
+the state noise `$\sqrt{\Delta}\,\Sigma\,\eta$`, drawing it itself as the continuous schemes do,
+so the `$\sqrt{\Delta}$` sits in one place for both formalisms.
+
+**RSSM (provisional).** `models/ann/rssm.py` ships a Dreamer-style recurrent state-space model,
+run on its prior, as the first trained model; it will be refined once the training code upstream
+settles. The latent state is `$x = [h, z]$`, a GRU state `h` and a Gaussian latent `z`, exposed as
+state variables `h0, …, z0, …` so that `set_state_noise('z0', …)` addresses them, and
+`additive_ports` is empty. One step is
+`$e = \mathrm{embed}([z, u, \theta])$`, `$h' = \mathrm{GRUCell}(h, e)$`,
+`$(\mu, s) = \mathrm{prior}(h')$`, `$z' = \mu + (\mathrm{softplus}(s) + \sigma_{min})\,\eta$`, and
+`$g(x, \theta) = \mathrm{decoder}([h, z, \theta])$`: `$\theta$` enters as a static input, per
+`modeling.md`. Layers are `$W v + b$` with `W` of shape `(out, in)` and the GRU cell is PyTorch's,
+gates stacked `[r, z, n]`, so that weights trained there export by copying. `RSSM.from_file`
+reads a self-describing `.npz` — `dt`, the port names, the names, defaults and training ranges of
+`$\theta$`, the activation, `$\sigma_{min}$`, and the weights under `embed/`, `gru/`, `prior/`,
+`decoder/` — whose full layout is the module docstring; `RSSM.save` writes it. The training range
+becomes the `ParamSpec` range, so a sweep leaving it warns. `from_file(..., sample=False)` runs the
+prior on its mean, which makes the model deterministic.
 
 ### 4.2 Subnetwork and input ports
 
@@ -247,7 +270,7 @@ Subnetwork(model, name=..., size=n, parameters={...}, method=..., dt=...)
 Owns the node count, `$\theta$` as a dict of name → scalar or `(n,)` array, the stepper, its
 clock, its port configuration, its monitors, and the connections declared through it.
 A continuous model requires `method` and `dt`; a discrete model takes `dt` from the model and
-rejects both a conflicting `dt` and any `method`.
+rejects both a conflicting `dt` and any `method` (its `method` is `None`).
 
 An **input port** is a configured object, not just an index: it carries `$h^m_{post}$` and,
 for discrete-time models, `$\sigma^{in}_{i,m}$`. Contributions from all couplings targeting the
@@ -478,8 +501,11 @@ readings agree wherever both exist, and a model where they would not is rejected
 `configure()`. This is what lets a latent-state model, which exposes no additive port, address
 its noise at all.
 Input noise `$\sigma^{in}_{i,m}$` is added to the port buffer after `$h^m_{post}$`, and only
-for discrete-time models; like `$\Sigma_i$` it broadcasts from a scalar or is given per node.
-Noise on a subnetwork forces a stochastic stepper; pairing it with `rk4` is rejected rather
+for discrete-time models; like `$\Sigma_i$` it broadcasts from a scalar or is given per node, and
+like `$\Sigma$` below it sits in `Params`, one `(n_nodes, d_I)` array per subnetwork, zero in the
+columns of ports without noise.
+Noise on a continuous-time subnetwork forces a stochastic stepper (a discrete one has no stepper
+to choose); pairing it with `rk4` is rejected rather
 than silently promoted. Both checks need only the subnetwork, so `set_state_noise` makes them
 when it is called; the error names the stochastic counterpart of the method given, where there
 is one (`euler_maruyama` for `euler`, `heun_stochastic` for `heun`).
@@ -497,7 +523,10 @@ Without noise each is its deterministic counterpart, operation for operation.
 
 **Keys.** A subnetwork needing randomness carries one key in `SimState` and splits it once per
 firing, `key, k_state, k_input, k_model = split(key, 1 + n_consumers)` with the arity static,
-writing `key` back to the carry; one with no noise and a deterministic model carries none, so a
+writing `key` back to the carry. Only the consumers present take a place — state noise, input
+noise and a probabilistic `$F$`, always in that order — so a subnetwork with state noise alone
+splits in two. `k_input` draws `$\eta^{in}$` for every node and port at once; `k_model` is split
+once more over the nodes, since `$F$` is written for one node and is `vmap`ped; one with no noise and a deterministic model carries none, so a
 deterministic network runs with no PRNG machinery at all. Initial keys are
 `split(root, n_subnets)` assigned in **name-sorted order**, so permuting the subnetwork list
 changes nothing (§5) — sorted rather than hashed because Python's `hash()` on strings is salted
@@ -832,7 +861,9 @@ Documented, not solved, in v1.
   bracket correctly off-grid.
 - **Noise.** OU process mean and variance against analytic values; **`$\Delta$`-invariance of
   the stationary variance**, which is what catches a `$\sqrt{\Delta}$` scaling error; input
-  noise, conversely, must scale per step. On OU each stochastic scheme is a linear recursion
+  noise, conversely, must scale per step. On a discrete AR recursion the three sources of a
+  discrete subnetwork — state noise, input noise and the model's own draw — add their per-step
+  variances, which is what shows that each consumer has a key of its own. On OU each stochastic scheme is a linear recursion
   `$x' = a x + b\,\mathrm{d}W$` whose stationary variance `$\Sigma^2 \Delta b^2 / (1 - a^2)$` is
   exact for the scheme; at a coarse step it tells a Heun corrector sharing the predictor's
   increment from one drawing its own, which is the once-per-step rule of §4.5.

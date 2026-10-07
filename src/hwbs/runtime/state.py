@@ -255,12 +255,12 @@ def check_state(net: "NetworkPlan", state: SimState) -> SimState:
 def _checked_key(sp: "SubnetPlan", key: Key | None, where: str) -> Key | None:
     if sp.noisy and key is None:
         raise ConfigurationError(
-            f"state= holds no PRNG key for {where}, which has state noise. Was it produced by "
-            "this network, configured as it is now?"
+            f"state= holds no PRNG key for {where}, which draws (noise or a stochastic model). "
+            "Was it produced by this network, configured as it is now?"
         )
     if not sp.noisy and key is not None:
         raise ConfigurationError(
-            f"state= holds a PRNG key for {where}, which has no state noise. Was it produced "
+            f"state= holds a PRNG key for {where}, which draws nothing. Was it produced "
             "by this network, configured as it is now?"
         )
     if key is not None and not noise.is_key(key):
