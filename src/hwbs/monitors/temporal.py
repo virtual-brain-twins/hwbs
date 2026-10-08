@@ -18,6 +18,7 @@ from jax import lax
 
 from hwbs.errors import ConfigurationError, RateError
 from hwbs.monitors import select
+from hwbs.monitors.base import MonitorState
 from hwbs.monitors.select import ReducePorts
 from hwbs.timegrid import as_multiple, as_time, format_ms
 from hwbs.typing import Array, PortName, Time
@@ -119,44 +120,57 @@ def resolve_timing(
     return dt, n_dt, n_window, n_ahead
 
 
-def initial_ring(mp: "MonitorPlan", y: Array) -> Array | None:
-    """The samples before the first step: the initial observable, repeated -- the system is
-    taken to have rested there, as for the history. None for a monitor that keeps no ring."""
-    if mp.accumulates:
-        return None
+def initial_state(mp: "MonitorPlan", y: Array) -> MonitorState:
+    """The monitor before the first step. Its ring holds the initial observable, repeated --
+    the system is taken to have rested there, as for the history -- passed through the
+    transform at rest, which starts from its own rest state."""
     reduced = select.apply(mp.selection, y)
-    return jnp.broadcast_to(reduced, (mp.n_window, *reduced.shape))
+    transform = None
+    if mp.transform is not None:
+        transform = mp.transform.rest(reduced.shape, reduced.dtype)
+        reduced = mp.transform.signal(transform)
+    ring = None
+    if not mp.accumulates:
+        ring = jnp.broadcast_to(reduced, (mp.n_window, *reduced.shape))
+    return MonitorState(ring=ring, transform=transform)
 
 
 def feed(
     mp: "MonitorPlan",
-    ring: Array | None,
+    state: MonitorState,
     out: Array | None,
     sample: Array,
     k: Array,
     y: Array,
-) -> tuple[Array | None, Array | None]:
+) -> tuple[MonitorState, Array | None]:
     """Take the observables `y` of one step into a monitor.
 
     `sample` is the absolute index of that step's sample, which places it in the ring; `k` is
     its index within the recorded run, from 0, which places it in `out`. Without `out` (a
-    warm-up) the ring is kept current and nothing is emitted.
+    warm-up) the monitor's state is kept current and nothing is emitted.
 
     A window equal to `dt` and not looking ahead sees every sample exactly once, and only
-    samples of its own run, so it accumulates into its output row directly and keeps no state:
+    samples of its own run, so it accumulates into its output row directly and keeps no ring:
     `finish` divides. Every other monitor keeps its `n_window` newest samples in a ring and
     averages them when a window completes.
     """
     s = select.apply(mp.selection, y)
+    transform = state.transform
+    if mp.transform is not None:
+        assert transform is not None
+        transform = mp.transform.advance(transform, s)
+        s = mp.transform.signal(transform)
+    ring = state.ring
     if ring is not None:
         ring = lax.dynamic_update_index_in_dim(ring, s, sample % mp.n_window, axis=0)
+    state = MonitorState(ring=ring, transform=transform)
     if out is None:
-        return ring, None
+        return state, None
 
     row = k // mp.n_dt
     if ring is None:
         total = lax.dynamic_index_in_dim(out, row, axis=0, keepdims=False) + s
-        return None, lax.dynamic_update_index_in_dim(out, total, row, axis=0)
+        return state, lax.dynamic_update_index_in_dim(out, total, row, axis=0)
 
     # Every step of a window writes its row, and the step completing it writes last, so only
     # that one needs the average.
@@ -165,7 +179,7 @@ def feed(
     else:
         completes = (k + 1) % mp.n_dt == 0
         value = lax.cond(completes, lambda: jnp.mean(ring, axis=0), lambda: s)
-    return ring, lax.dynamic_update_index_in_dim(out, value, row, axis=0)
+    return state, lax.dynamic_update_index_in_dim(out, value, row, axis=0)
 
 
 def finish(mp: "MonitorPlan", out: Array) -> Array:

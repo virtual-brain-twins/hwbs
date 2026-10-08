@@ -11,7 +11,8 @@ import numpy as np
 from hwbs import noise
 from hwbs.connectivity import history
 from hwbs.errors import ConfigurationError
-from hwbs.monitors.temporal import initial_ring
+from hwbs.monitors import temporal
+from hwbs.monitors.base import MonitorState
 from hwbs.typing import Array, ArrayLike, Key
 
 if TYPE_CHECKING:
@@ -32,8 +33,8 @@ class SubnetState:
     # The windowed means derived from the history for the `mean` bridge, one per SubnetPlan.means
     # and addressed the same way, sample s in slot s mod its own horizon.
     means: tuple[Array, ...]  # (horizon, n_nodes, d_o)
-    # Per monitor, its n_window newest reduced samples; None for one that keeps no ring.
-    monitors: tuple[Array | None, ...]  # (n_window, n_nodes, n_channels)
+    # Per monitor, its ring of newest samples and the state of its transform, if any.
+    monitors: tuple[MonitorState, ...]
     # The subnetwork's PRNG key, split once per step; None for one that does not draw. Riding
     # in the state is what makes chained runs and warm-up continue the stream.
     key: Key | None
@@ -94,7 +95,7 @@ def initial_state(
             past = explicit_history(sp, given[sp.name])
         else:
             past = jnp.broadcast_to(y, (sp.horizon, *y.shape)) if sp.horizon else None
-        monitors = tuple(initial_ring(mp, y) for mp in sp.monitors)
+        monitors = tuple(temporal.initial_state(mp, y) for mp in sp.monitors)
         subnets[sp.name] = SubnetState(
             x=x,
             history=past,
@@ -179,25 +180,26 @@ def _initial_x(sp: "SubnetPlan", spec: InitSpec) -> Array:
                 + (f"; unknown {unknown}" if unknown else "")
                 + (f"; missing {missing}" if missing else "")
             )
+        # jnp rather than np throughout, so that an initial condition may be traced.
         columns = []
         for var in state_vars:
-            value = np.asarray(spec[var], dtype=np.float64)
+            value = jnp.asarray(spec[var], dtype=float_dtype())
             if value.ndim == 0:
-                value = np.full(sp.size, value)
+                value = jnp.full(sp.size, value)
             elif value.shape != (sp.size,):
                 raise ConfigurationError(
                     f"{where}['{var}'] has shape {value.shape}; expected a scalar or ({sp.size},)"
                 )
             columns.append(value)
-        return jnp.asarray(np.stack(columns, axis=-1), dtype=float_dtype())
+        return jnp.stack(columns, axis=-1)
 
-    value = np.asarray(spec, dtype=np.float64)
+    value = jnp.asarray(spec, dtype=float_dtype())
     if value.shape != shape:
         raise ConfigurationError(
             f"{where} has shape {value.shape}; expected (n_nodes, n_state) = {shape}, "
             f"state variables {list(state_vars)}"
         )
-    return jnp.asarray(value, dtype=float_dtype())
+    return value
 
 
 def check_state(net: "NetworkPlan", state: SimState) -> SimState:
@@ -239,9 +241,21 @@ def check_state(net: "NetworkPlan", state: SimState) -> SimState:
                 f"{len(sp.monitors)} monitor(s)"
             )
         monitors = []
-        for k, (mp, ring) in enumerate(zip(sp.monitors, sub.monitors, strict=True)):
-            shape = None if mp.accumulates else (mp.n_window, sp.size, mp.selection.n_channels)
-            monitors.append(_checked(ring, shape, f"a state for monitor {k} of {where}"))
+        for k, (mp, held) in enumerate(zip(sp.monitors, sub.monitors, strict=True)):
+            what = f"monitor {k} of {where}"
+            if not isinstance(held, MonitorState):
+                raise ConfigurationError(f"state= holds no monitor state for {what}")
+            channels = (sp.size, mp.selection.n_channels)
+            ring = None if mp.accumulates else (mp.n_window, *channels)
+            transform = None
+            if mp.transform is not None:
+                transform = mp.transform.rest(channels, float_dtype()).shape
+            monitors.append(
+                MonitorState(
+                    ring=_checked(held.ring, ring, f"a ring for {what}"),
+                    transform=_checked(held.transform, transform, f"a transform state for {what}"),
+                )
+            )
         subnets[sp.name] = SubnetState(
             x=x,
             history=past,

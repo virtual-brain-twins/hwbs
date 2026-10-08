@@ -111,7 +111,7 @@ x64 matters: at float32 the convergence tests measure the floor, not the method.
 
 ## Current state
 
-**M0–M5 are implemented**: `timegrid`, model protocols, `Linear` and `WilsonCowan`,
+**M0–M6 are implemented**: `timegrid`, model protocols, `Linear` and `WilsonCowan`,
 Euler/Heun, `Result`, warm-up and `state=` continuation (M0); observable ring buffers,
 intra-subnetwork connections with dynamic delays resolved in the prologue, `Coupling`/`Direct`,
 the `(n_tgt, K)` gather at `K = n_src`, `set_post`, an explicit `history=`, and
@@ -123,7 +123,11 @@ with static delays and a configure-time causality check, `linear`, and `mean` th
 windowed-mean buffers derived from the history (M4); discrete-time models with a
 pass-through stepper (`integrate/discrete.py`) and a `stochastic` flag for a probabilistic `F`,
 input noise (`set_input_noise`), and the provisional Dreamer-style `RSSM` with its `.npz` loader
-(`models/ann/rssm.py`), warm-up being the way to its latent init (M5).
+(`models/ann/rssm.py`), warm-up being the way to its latent init (M5); the `Bold` monitor, a
+`TemporalAverage` with a Balloon–Windkessel stage carried in `MonitorState`, the `Difference`,
+`Kuramoto` and `Sigmoidal` couplings, and `simulate(parameters=...)` -- overrides in user units by
+subnetwork name and connection handle (`network/parameters.py`), tracer-safe, so `vmap`/`grad`/
+`jit` reach the parameters through `simulate`, with `Result` a pytree (M6).
 Features of later stages are rejected explicitly (`NotImplementedError`) rather than absent
 silently: sparse weights.
-Work proceeds by the stages in [design.md §7](docs/design.md); M6 is next.
+Work proceeds by the stages in [design.md §7](docs/design.md); M7 is next.

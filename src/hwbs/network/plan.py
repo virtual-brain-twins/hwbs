@@ -17,6 +17,7 @@ import numpy as np
 from hwbs.connectivity.coupling import Coupling
 from hwbs.connectivity.select import PortSelection
 from hwbs.integrate import Stepper
+from hwbs.monitors.base import Transform
 from hwbs.ports import PostFn
 from hwbs.typing import Array
 
@@ -51,6 +52,7 @@ class MonitorPlan:
     n_window: int  # steps averaged into each sample
     n_ahead: int  # lookahead T+_mon, in steps
     step: Fraction  # the subnetwork's dt, ms
+    transform: Transform | None = None  # the stateful stage ahead of the average (Bold)
 
     @property
     def ahead(self) -> Fraction:

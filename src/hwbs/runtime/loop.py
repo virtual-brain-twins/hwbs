@@ -13,6 +13,7 @@ from jax import lax
 
 from hwbs.connectivity import history
 from hwbs.monitors import temporal
+from hwbs.monitors.base import MonitorState
 from hwbs.network.plan import NetworkPlan, Params, RunPlan, SubnetPlan
 from hwbs.runtime import prologue
 from hwbs.runtime.kernel import step_subnetwork
@@ -60,12 +61,12 @@ def _superstep(
                     for mp, m in zip(sp.means, means, strict=True)
                 )
             outs = None if outputs is None else outputs[sp.name]
-            rings, outs = _feed_monitors(sp, previous.monitors, outs, sample, k, y)
+            monitors, outs = _feed_monitors(sp, previous.monitors, outs, sample, k, y)
             if outputs is not None:
                 assert outs is not None
                 outputs = {**outputs, sp.name: outs}
             updated[sp.name] = SubnetState(
-                x=x, history=buffer, means=means, monitors=rings, key=key
+                x=x, history=buffer, means=means, monitors=monitors, key=key
             )
         subnets = {**incoming, **updated}
     return SimState(subnets=subnets, n=state.n + plan.superstep), outputs
@@ -73,20 +74,20 @@ def _superstep(
 
 def _feed_monitors(
     sp: SubnetPlan,
-    rings: tuple[Array | None, ...],
+    states: tuple[MonitorState, ...],
     outs: tuple[Array, ...] | None,
     sample: Array,
     k: Array,
     y: Array,
-) -> tuple[tuple[Array | None, ...], tuple[Array, ...] | None]:
-    new_rings = []
+) -> tuple[tuple[MonitorState, ...], tuple[Array, ...] | None]:
+    new_states = []
     new_outs = []
     for m, mp in enumerate(sp.monitors):
-        ring, out = temporal.feed(mp, rings[m], None if outs is None else outs[m], sample, k, y)
-        new_rings.append(ring)
+        state, out = temporal.feed(mp, states[m], None if outs is None else outs[m], sample, k, y)
+        new_states.append(state)
         if out is not None:
             new_outs.append(out)
-    return tuple(new_rings), None if outs is None else tuple(new_outs)
+    return tuple(new_states), None if outs is None else tuple(new_outs)
 
 
 @partial(jax.jit, static_argnames=("plan", "n_supersteps"))

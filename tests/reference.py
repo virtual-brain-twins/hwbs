@@ -84,3 +84,49 @@ class LinearMap(hwbs.DiscreteModel):
 
     def observe(self, x, theta):
         return jnp.asarray(x)
+
+
+def balloon_windkessel(
+    u: np.ndarray,
+    dt: float,
+    efficacy: float = 1e-6,
+    kappa: float = 0.65e-3,
+    gamma: float = 0.41e-6,
+    tau: float = 980.0,
+    alpha: float = 0.32,
+    rho: float = 0.34,
+    v0: float = 0.02,
+) -> np.ndarray:
+    """The BOLD signal of Friston et al. (2000) driven by `u`, `(n_steps, ...)`, from rest.
+
+    Sample `k` holds across the step ending at `(k + 1) dt` and the result is the signal at
+    that endpoint. Integrated in the original variables f, v, q -- not the log space of
+    `hwbs.monitors.bold` -- to tight tolerance, interval by interval.
+    """
+    k1, k2, k3 = 7 * rho, 2.0, 2 * rho - 0.2
+
+    def rhs(t, x, drive):
+        s, f, v, q = x.reshape(4, -1)
+        outflow = v ** (1 / alpha)
+        extraction = 1 - (1 - rho) ** (1 / f)
+        return np.concatenate(
+            [
+                efficacy * drive - kappa * s - gamma * (f - 1),
+                s,
+                (f - outflow) / tau,
+                (f * extraction / rho - outflow * q / v) / tau,
+            ]
+        )
+
+    u = np.asarray(u, dtype=np.float64)
+    flat = u.reshape(len(u), -1)
+    n = flat.shape[1]
+    x = np.concatenate([np.zeros(n), np.ones(3 * n)])
+    out = []
+    for drive in flat:
+        x = scipy.integrate.solve_ivp(
+            rhs, (0.0, dt), x, args=(drive,), method="DOP853", rtol=1e-12, atol=1e-14
+        ).y[:, -1]
+        _, _, v, q = x.reshape(4, -1)
+        out.append(v0 * (k1 * (1 - q) + k2 * (1 - q / v) + k3 * (1 - v)))
+    return np.stack(out).reshape(u.shape)

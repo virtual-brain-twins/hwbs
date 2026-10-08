@@ -101,9 +101,10 @@ subnet1.add_intra_connections(weights=w1a, source='L23E', target='iL4E')
 w1b = np.ones((n1, n1))
 subnet1.add_intra_connections(weights=w1b, source='L5E', target='iL3E')
 
-# Coupling defaults to coupling.Direct(), i.e. I_i = sum_j w_ij * y_j(t - tau_ij), and Direct
-# is the only one v1 ships. Couplings whose h_pre uses the second argument declare needs_target,
-# and the connection then names the target-side port to combine with:
+# Coupling defaults to coupling.Direct(), i.e. I_i = sum_j w_ij * y_j(t - tau_ij); v1 also ships
+# Difference (a - b), Kuramoto (sin(a - b)) and Sigmoidal. Couplings whose h_pre uses the second
+# argument declare needs_target, and the connection then names the target-side port to combine
+# with:
 # subnet1.add_intra_connections(weights=w1b, source='L5E', target='iL3E',
 #                               coupling=coupling.Difference(), ref_port='L5E')
 

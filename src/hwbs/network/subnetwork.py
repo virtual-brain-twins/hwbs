@@ -187,12 +187,14 @@ class Subnetwork:
         bridge: str | None = None,
         window: Time | None = None,
         max_nnz: int | None = None,
-    ) -> None:
+    ) -> Connection:
         """Connect this subnetwork's nodes among themselves, `weights[to, from]`.
 
         `source` names the output port(s) read, `target` the input port driven. With several
         source ports, `reduce_ports` ('sum', 'mean' or coefficients) is required. Delays are
         `delays=` in ms, or `lengths=` in mm with a `velocity=` in mm/ms; see `Connection`.
+
+        Returns the connection, the handle `simulate(parameters=...)` addresses it by.
         """
         label = f"intra-connection {len(self._connections)} of subnetwork '{self._name}'"
         connection = Connection(
@@ -214,6 +216,7 @@ class Subnetwork:
         )
         self._connections.append(connection)
         self._revision += 1
+        return connection
 
     def set_post(self, port: PortName, post: Post) -> None:
         """Set h_post of an input port: 'identity', 'tanh', 'sigmoid', 'relu', or a function.

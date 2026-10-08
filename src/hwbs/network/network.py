@@ -2,13 +2,17 @@
 
 from collections.abc import Mapping, Sequence
 from fractions import Fraction
+from typing import Any
+
+import jax
 
 from hwbs import timegrid
 from hwbs.connectivity.connection import Connection
 from hwbs.connectivity.coupling import Coupling
 from hwbs.connectivity.select import Reduction
 from hwbs.errors import ConfigurationError
-from hwbs.network.compile import compile_network, complete
+from hwbs.network.compile import compile_network, complete, ordered_connections
+from hwbs.network.parameters import override
 from hwbs.network.plan import NetworkPlan, Params, Plan
 from hwbs.network.subnetwork import Subnetwork
 from hwbs.result import Result, Series
@@ -69,7 +73,7 @@ class Network:
         bridge: str | None = None,
         window: Time | None = None,
         max_nnz: int | None = None,
-    ) -> None:
+    ) -> Connection:
         """Connect output port(s) of one subnetwork to an input port of another,
         `weights[to, from]` of shape `(n_tgt, n_src)`.
 
@@ -77,6 +81,8 @@ class Network:
         `reduce_ports`; `target` is `(subnetwork, port)`. Both subnetworks must be part of this
         network, and may be the same one: `Subnetwork.add_intra_connections` is this call with
         `source is target`. The remaining arguments are those of `add_intra_connections`.
+
+        Returns the connection, the handle `simulate(parameters=...)` addresses it by.
         """
         where = f"connection {len(self._connections)} of the network"
         src = self._endpoint(source, "source", where)
@@ -100,6 +106,7 @@ class Network:
         )
         self._connections.append(connection)
         self._revision += 1
+        return connection
 
     def _endpoint(self, end: object, what: str, where: str) -> Subnetwork:
         if not (isinstance(end, tuple) and len(end) == 2 and isinstance(end[0], Subnetwork)):
@@ -134,6 +141,7 @@ class Network:
         history: Mapping[str, ArrayLike] | None = None,
         key: Key | int | None = None,
         warmup: Time | None = None,
+        parameters: Mapping[Any, Any] | None = None,
     ) -> Result:
         """Run for `T` ms, after `warmup` ms whose output is discarded.
 
@@ -149,6 +157,15 @@ class Network:
         `key` seeds the noise, a JAX PRNG key or an integer; it defaults to a fixed seed, so a
         run is reproducible unless given another. Each subnetwork's stream is derived from it by
         name. A `state` carries its streams onwards, so `key` goes with `init` too.
+
+        `parameters` replaces configured values for this run only, in the units and under the
+        names of the spec: by subnetwork name, a dict with any of `'parameters'` (theta by
+        name), `'state_noise'` and `'input_noise'` (amplitudes by the name given to
+        `set_state_noise` / `set_input_noise`); by the connection `connect()` returned, a dict
+        with any of `'weights'`, `'delays'` (ms), `'lengths'` and `'velocity'`. The values
+        may be traced, so this is the route to sweeps with `vmap` and gradients with `grad`;
+        none of them recompiles. What draws, and how far a connection may reach, are fixed by
+        the spec: delays stay within `max_delay`, checked here unless traced.
         """
         if (init is None) == (state is None):
             raise ConfigurationError("give exactly one of init= and state=")
@@ -158,6 +175,9 @@ class Network:
             raise ConfigurationError("key= goes with init=; a state= carries its own PRNG keys")
         plan = self._plan(T, warmup)
         _, net, params = self._configure_structure()
+        if parameters is not None:
+            connections = ordered_connections(self._subnets, self._connections)
+            params = override(net, params, self._subnets, connections, parameters)
 
         if init is not None:
             start = initial_state(net, params, init, history, key)
@@ -183,7 +203,10 @@ class Network:
     def _configure_structure(self) -> tuple[tuple[int, ...], NetworkPlan, Params]:
         revisions = (self._revision, *(s._revision for s in self._subnets))
         if self._structure is None or self._structure[0] != revisions:
-            net, params = compile_network(self._subnets, self._connections)
+            # Evaluated now even when the first simulate() is inside a jit or a vmap: the
+            # configured Params are cached on the network, and must not be that trace's tracers.
+            with jax.ensure_compile_time_eval():
+                net, params = compile_network(self._subnets, self._connections)
             self._structure = (revisions, net, params)
             self._plans.clear()
         return self._structure

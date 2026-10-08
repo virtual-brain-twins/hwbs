@@ -17,6 +17,7 @@ from hwbs.integrate import STEPPERS, discrete
 from hwbs.models.base import ContinuousModel, DiscreteModel
 from hwbs.models.params import warn_out_of_range
 from hwbs.monitors import select
+from hwbs.monitors.bold import Bold
 from hwbs.monitors.temporal import resolve_timing
 from hwbs.network.plan import (
     ConnectionParams,
@@ -87,10 +88,7 @@ def compile_network(
     schedule = build_schedule([(s.name, s._dt) for s in subnets])
     ticks = schedule.ticks
 
-    # Each target sums its incoming connections in this order: its own intra-connections, then
-    # those of the network. Neither depends on the order the subnetworks are listed in, so
-    # neither does the floating-point sum (design.md §6, order independence).
-    connections = [c for s in subnets for c in s._connections] + list(connected)
+    connections = ordered_connections(subnets, connected)
     windows = [_window(c) for c in connections]
     means = _means(connections, windows, schedule)
     horizons = _horizons(names, connections, windows, schedule)
@@ -134,6 +132,18 @@ def compile_network(
 
     net = NetworkPlan(schedule.dt_base, schedule.superstep, tuple(plans), tuple(connection_plans))
     return net, Params(subnets=params, connections=tuple(connection_params))
+
+
+def ordered_connections(
+    subnets: Sequence[Subnetwork], connected: Sequence[Connection]
+) -> list[Connection]:
+    """Every connection of the network, in the order of `Params.connections`.
+
+    Each target sums its incoming connections in this order: its own intra-connections, then
+    those of the network. Neither depends on the order the subnetworks are listed in, so
+    neither does the floating-point sum (design.md §6, order independence).
+    """
+    return [c for s in subnets for c in s._connections] + list(connected)
 
 
 def complete(net: NetworkPlan, T: Time, warmup: Time | None) -> Plan:
@@ -349,7 +359,8 @@ def _monitor_plan(s: Subnetwork, k: int) -> MonitorPlan:
     where = f"monitor {k} of subnetwork '{s.name}'"
     selection = select.resolve(monitor.ports, monitor.reduce_ports, s.model.output_ports, where)
     dt, n_dt, n_window, n_ahead = resolve_timing(monitor, s._dt, where)
-    return MonitorPlan(selection, dt, n_dt, n_window, n_ahead, s._dt)
+    transform = monitor.plan(s._dt) if isinstance(monitor, Bold) else None
+    return MonitorPlan(selection, dt, n_dt, n_window, n_ahead, s._dt, transform)
 
 
 def _check_model_shapes(model: ContinuousModel | DiscreteModel, where: str) -> None:

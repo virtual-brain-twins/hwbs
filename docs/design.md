@@ -97,7 +97,20 @@ plotting, multi-device sharding.
   are an integer leaf of `Params`. Swapping one connectome for another of the same edge count
   recompiles nothing, and `Plan` never has to hold an array it could not hash.
 - The plan is **internal**. `simulate(parameters=...)` re-runs a configured network with
-  different `Params` and is the supported route to sweeps and gradients.
+  different `Params` and is the supported route to sweeps and gradients. It takes overrides,
+  not a `Params`: a dict in user units and under the spec's own names, everything unnamed
+  keeping its configured value. A subnetwork is keyed by name, with any of `'parameters'`
+  (`$\theta$` by name), `'state_noise'` and `'input_noise'` (amplitudes by the name given to
+  `set_state_noise` / `set_input_noise`); a connection is keyed by the handle `connect()` and
+  `add_intra_connections()` return, with any of `'weights'`, `'delays'` (ms), `'lengths'` and
+  `'velocity'`. `network/parameters.py` converts them with `jnp` on the leaves, so a leaf may be
+  traced — `vmap`, `grad` and `jit` reach the parameters through `simulate` itself — and checks
+  what needs a concrete value (bounds, finiteness, `ParamSpec` ranges) only when it has one.
+  What is static stays with the spec: whether a subnetwork draws, how a connection's delays are
+  spelled, and the `ceil`/`nearest` delays, which `parameters=` rejects. `Result` and `Series`
+  are pytrees, with the time labels static, so a whole `Result` comes out of a `vmap`. Building
+  the configured `Params` is forced to evaluate eagerly, so that a first `simulate()` inside a
+  `jit` does not cache that trace's tracers on the network.
 - `configure(T=None, warmup=None)` is called automatically by `simulate()`, which passes its
   own `T` and `warmup`, so the user is never obliged to call it. It has two stages: without
   `T` it validates, resolves names, sizes the history buffers and builds the schedule — the
@@ -155,7 +168,7 @@ src/hwbs/
 
   connectivity/
     connection.py    Connection spec
-    coupling.py      Coupling protocol; Direct
+    coupling.py      Coupling protocol; Direct, Difference, Kuramoto, Sigmoidal
     select.py        pi^c as a coefficient vector over output ports
     delays.py        ms -> base ticks; horizon bound; the static path for ceil/nearest
     sparse.py        edge-list connectivity: canonicalization, the fan-in layout, padding
@@ -166,7 +179,7 @@ src/hwbs/
   noise.py           noise-amplitude containers; PRNG key derivation and threading
 
   monitors/
-    base.py          Monitor protocol: state, dt, window, n_channels
+    base.py          Monitor protocol; MonitorState; the stateful-transform protocol
     select.py        reduce_ports: none / sum / mean / coefficient vector
     temporal.py      TemporalAverage; Raw and Subsample as default-setting constructors
     bold.py          Balloon–Windkessel
@@ -176,6 +189,7 @@ src/hwbs/
     network.py       Network; connect(); configure(); simulate()
     schedule.py      multi-rate schedule; superstep construction
     compile.py       spec -> Plan + Params
+    parameters.py    simulate(parameters=...): overrides in user units -> Params
     plan.py          frozen Plan dataclasses; the Params pytree
 
   runtime/
@@ -337,10 +351,11 @@ current observables, `(n_tgt, 1)`, or `None`, and the result is `(n_tgt, K)`, wh
 multiply before the sum over `K`. A coupling sits in the static plan, so it must be hashable — a
 frozen dataclass is the natural spelling.
 
-The binary signature is adopted now because it is public API and expensive to change later;
-v1 ships only `Direct` (`(src, tgt) -> src`, `needs_target = False`). `Difference`, `Kuramoto`,
-`Sigmoidal` and conductance-style couplings all fit the same signature. `$h^m_{post}$` is
-deliberately *not* on this protocol — it belongs to the port (§4.2).
+The binary signature is adopted now because it is public API and expensive to change later.
+v1 ships `Direct` (`(src, tgt) -> src`, `needs_target = False`), `Difference` (`src - tgt`) and
+`Kuramoto` (`sin(src - tgt)`), both `needs_target`, and `Sigmoidal(gain, midpoint)`
+(`1 / (1 + exp(-gain (src - midpoint)))`); conductance-style couplings fit the same signature.
+`$h^m_{post}$` is deliberately *not* on this protocol — it belongs to the port (§4.2).
 
 For a coupling with `needs_target`, `$y_i(t)$` is free: at the start of a step the incoming
 state is `$x_i(t)$`, so `observe` gives it directly. `ref_port` names a single output port of
@@ -559,6 +574,23 @@ internal rate to reconcile against the time grid. Where `$\Delta$` is too coarse
 hemodynamic equations, it substeps a fixed number of times per sample with the reduced signal
 held constant, the count being decided from `$\Delta$` at configure time and thus static.
 
+The state rides in `SimState` as one `MonitorState` per monitor, its ring alongside the state of
+its transform. The transform sits in the static plan as a hashable object carrying its own
+arithmetic — rest state, advance, signal — so the averaging code never names `Bold`. `Bold` is a
+`TemporalAverage` with that stage added: same `dt`, `window` (defaulting to `dt`, as for every
+monitor), `align` and `reduce_ports`, each channel driving haemodynamics of its own. The
+equations are Friston et al. (2000) in the log-space states of Stephan et al. (2007), which keep
+flow, volume and deoxyhaemoglobin positive; the constants are keyword arguments in ms units
+(`kappa = 0.65e-3` ms⁻¹, `gamma = 0.41e-6` ms⁻², `tau = 980` ms, an efficacy of `1e-6` ms⁻² per
+unit of the reduced observable) with the classic output coefficients `k1 = 7 rho`, `k2 = 2`,
+`k3 = 2 rho - 0.2`. The sample a step produces stands for the interval the step covered, as an
+averaged sample stands for its half-open window, so the haemodynamics integrate across
+`$(t_k, t_{k+1}]$` with `$y_{k+1}$` held, in RK4 substeps of at most `MAX_SUBSTEP` = 10 ms.
+They start at physiological rest whatever the network's initial state — the steady state for a
+constant input need not exist when the input is negative — which is what warm-up is for (§4.7);
+rest is an exact fixed point, so a silent input gives an exactly silent signal. A monitor's ring
+holds what the transform passes on, so before `t = 0` it holds the signal at rest, zero.
+
 Sampling interval and averaging window are **separate**: `dt` is the emit interval and `window`
 (default `dt`) the length of the half-open interval averaged into each sample, both integer
 multiples of the subnetwork `$\Delta$`, so windows may overlap or leave gaps. `align` places
@@ -612,7 +644,8 @@ alongside `init=` (a `state=` carries its own). It is in time order, the layout 
 entry is the sample at `t = 0`, the one before it at `t = -$\Delta$`, so the last entry is normally
 the initial observable. The horizon it must match follows from the connections reading the
 subnetwork, and a mismatch is reported with the expected shape. It is history only: monitor
-rings still start from the repeated initial observable. `warmup=` integrates the network before
+rings still start from the repeated initial observable (through a monitor's transform at rest,
+§4.6). `warmup=` integrates the network before
 `t = 0` — the
 practical way to shed the constant-history transient, and the only sensible way to reach a
 consistent latent state for a trained model. What warm-up discards is the **output**, not the
@@ -870,15 +903,24 @@ Documented, not solved, in v1.
 - **Monitors.** A temporal average equals the offline average of a raw monitor over the same
   window, including `window != dt` and including `align='center'`, where the offline reference
   is what catches an emitted sample being labelled at the window's end instead of its reference
-  point; a centered monitor's labels tile the chained runs below with no gap and no overlap;
-  BOLD against a reference HRF.
+  point; a centered monitor's labels tile the chained runs below with no gap and no overlap.
+  BOLD, driven by what a raw monitor records, against an independent solution of the
+  Balloon–Windkessel equations in their original variables, to tight tolerance, with and without
+  substeps; the response to a brief pulse has the canonical shape — a peak seconds later, an
+  undershoot, a return to rest; and a `Bold` window is the offline average of the BOLD signal,
+  rest before `t = 0`.
 - **Warm-up and chaining.** `simulate(T=2T)` equals `simulate(T)` followed by
   `simulate(T, state=res.final_state)`, noise stream included. And `simulate(T, warmup=W)`
   equals `simulate(T=W)` with its result thrown away followed by `simulate(T, state=...)` —
   monitor states included, which is the assertion that pins warm-up to *output discarded,
   monitors not disabled*.
-- **JAX contracts.** `jit`, `grad` with respect to weights and parameters, and `vmap` over a
-  parameter sweep, as smoke tests on a small network in CI.
+- **JAX contracts.** Through `simulate(parameters=...)` itself: an override equals, bitwise,
+  the network declared with that value — `$\theta$`, weights, delays on and off the grid, lengths
+  and velocity, both noise amplitudes; overrides recompile nothing; `vmap` over velocity,
+  parameters, initial conditions and keys matches a loop to round-off (batching may change how
+  XLA fuses a reduction); `jit` around `simulate` works, and a traced delay snaps to the grid as
+  a concrete one does; `grad` with respect to velocity, `$\theta$` and `$\Sigma$` matches a
+  central difference.
 
 ---
 

@@ -1,10 +1,17 @@
-"""Simulation results: ragged across monitors, so a structure rather than one array."""
+"""Simulation results: ragged across monitors, so a structure rather than one array.
+
+Both are pytrees, so a `Result` can be returned from a function under `vmap` or `jit`: the data
+and the final state are its leaves, while the time labels -- which a parameter never changes --
+are static, and are not batched.
+"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+import jax
 import numpy as np
 
+from hwbs.network.plan import StaticArray
 from hwbs.runtime.state import SimState
 from hwbs.typing import Array
 
@@ -15,6 +22,13 @@ class Series:
 
     time: np.ndarray  # (n_samples,), ms, relative to the start of the run
     data: Array  # (n_samples, n_nodes, n_channels)
+
+
+jax.tree_util.register_pytree_node(
+    Series,
+    lambda s: ((s.data,), StaticArray.of(s.time)),
+    lambda time, children: Series(time=time.array, data=children[0]),
+)
 
 
 class Result:
@@ -44,3 +58,10 @@ class Result:
     def __repr__(self) -> str:
         counts = ", ".join(f"'{n}': {len(self._series[n])} monitor(s)" for n in self._names)
         return f"Result({counts})"
+
+
+jax.tree_util.register_pytree_node(
+    Result,
+    lambda r: ((tuple(r[n] for n in r.names), r.final_state), r.names),
+    lambda names, children: Result(dict(zip(names, children[0], strict=True)), children[1]),
+)

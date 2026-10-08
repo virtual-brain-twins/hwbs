@@ -14,7 +14,7 @@ import pytest
 import scipy.linalg
 
 import hwbs
-from hwbs import monitors
+from hwbs import coupling, monitors
 from hwbs.errors import ConfigurationError
 from hwbs.models import Linear
 from hwbs.runtime import loop
@@ -199,16 +199,6 @@ class TestInstantaneousCoupling:
         assert convergence_order(dts, np.array(errors)) == pytest.approx(1.0, abs=0.1)
 
 
-@dataclass(frozen=True)
-class Difference:
-    """h_pre(a, b) = a - b: diffusive coupling, reading the target's own value."""
-
-    needs_target = True
-
-    def pre(self, src, tgt):
-        return src - tgt
-
-
 class TestPortsAndCouplings:
     W = np.array([[0.0, 1.0, 0.5], [0.2, 0.0, 1.0], [1.0, 0.3, 0.0]])
     x0 = np.array([0.9, -0.4, 0.1])
@@ -239,12 +229,25 @@ class TestPortsAndCouplings:
         )
         np.testing.assert_allclose(trajectory(net, self.x0, 2.0), expected, rtol=100 * rtol)
 
-    def test_coupling_reading_the_target(self, rtol):
-        """Diffusive coupling, sum_j w_ij (x_j(t - tau_ij) - x_i(t)): the target term is the
-        current value, never delayed."""
+    @pytest.mark.parametrize(
+        ("coupling", "h_pre"),
+        [
+            (coupling.Difference(), lambda a, b: a - b),
+            (coupling.Kuramoto(), lambda a, b: np.sin(a - b)),
+            (
+                coupling.Sigmoidal(gain=4.0, midpoint=0.2),
+                lambda a, b: 1 / (1 + np.exp(-4 * (a - 0.2))),
+            ),
+        ],
+        ids=["difference", "kuramoto", "sigmoidal"],
+    )
+    def test_shipped_couplings(self, coupling, h_pre, rtol):
+        """sum_j w_ij h_pre(x_j(t - tau_ij), x_i(t)): the target term, for the couplings that
+        read it, is the current value, never delayed."""
         D = 0.2 * (self.W > 0)
+        ref_port = "x" if coupling.needs_target else None
         _, net = scalar_network(
-            3, 0.1, gamma=0.0, weights=self.W, delays=D, coupling=Difference(), ref_port="x"
+            3, 0.1, gamma=0.0, weights=self.W, delays=D, coupling=coupling, ref_port=ref_port
         )
         x = trajectory(net, self.x0, 3.0)
         lag = floor_lag(D, 0.1)
@@ -254,8 +257,25 @@ class TestPortsAndCouplings:
             delayed = np.array(
                 [[past[max(k - lag[i, j], 0)][j] for j in range(3)] for i in range(3)]
             )
-            past.append(xk + 0.1 * np.sum(self.W * (delayed - xk[:, None]), axis=1))
+            past.append(xk + 0.1 * np.sum(self.W * h_pre(delayed, xk[:, None]), axis=1))
         np.testing.assert_allclose(x, np.array(past[1:]), rtol=100 * rtol)
+
+    def test_couplings_are_hashable_values(self):
+        """They sit in the static plan: equal parameters, equal couplings, one compilation."""
+        assert coupling.Sigmoidal(2.0) == coupling.Sigmoidal(gain=2.0)
+        assert hash(coupling.Kuramoto()) == hash(coupling.Kuramoto())
+        assert coupling.Sigmoidal(2.0) != coupling.Sigmoidal(3.0)
+
+    @pytest.mark.parametrize("kwargs", [{"gain": float("inf")}, {"midpoint": "0"}])
+    def test_sigmoidal_rejects(self, kwargs):
+        with pytest.raises(ConfigurationError, match=r"Sigmoidal: .* must be a finite number"):
+            coupling.Sigmoidal(**kwargs)
+
+    def test_ref_port_follows_the_coupling(self):
+        with pytest.raises(ConfigurationError, match="Kuramoto needs the target's own value"):
+            scalar_network(3, 0.1, weights=self.W, coupling=coupling.Kuramoto())
+        with pytest.raises(ConfigurationError, match="Sigmoidal does not"):
+            scalar_network(3, 0.1, weights=self.W, coupling=coupling.Sigmoidal(), ref_port="x")
 
     def test_source_ports_are_reduced(self, rtol):
         """pi_src over two ports, into the other port: v' = -v + sum_j W_ij (2 v_j - w_j)."""

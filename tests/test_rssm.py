@@ -324,9 +324,8 @@ class TestValidation:
 
 
 def usage_sketch_network(model, n1=10, n2=2):
-    """The network of docs/usage_sketch.py, less the BOLD monitor (M6). The sketch's weights are
-    placeholders, all ones; scaled down here, since a WC node exciting itself at weight one
-    grows without bound."""
+    """The network of docs/usage_sketch.py. The sketch's weights are placeholders, all ones;
+    scaled down here, since a WC node exciting itself at weight one grows without bound."""
     u_prop = 3.0
     subnet1 = hwbs.Subnetwork(
         model, name="cortex", size=n1, parameters={"excitability": np.zeros(n1), "gain": 1.0}
@@ -345,6 +344,7 @@ def usage_sketch_network(model, n1=10, n2=2):
     subnet1.set_state_noise("z0", sigma=0.01)
     subnet1.set_monitors(
         monitors.TemporalAverage(["L23E", "L4E"], dt=100.0, reduce_ports="none"),
+        monitors.Bold(["L23E", "L4E", "L5E"], reduce_ports="mean", dt=2000.0),
         monitors.TemporalAverage(
             ["L23E", "L4E", "L5E"],
             reduce_ports=[1.0, 1.0, 0.5],
@@ -383,11 +383,13 @@ class TestNetwork:
             "cortex": np.zeros((10, model.n_state)),
             "thalamus": np.zeros((2, WilsonCowan().n_state)),
         }
-        res = net.simulate(init=init, T=1000.0, warmup=200.0)
-        assert res["cortex"][0].data.shape == (10, 10, 2)
-        assert res["cortex"][1].data.shape == (10, 10, 1)
-        assert res["thalamus"][0].data.shape == (10, 2, 1)
-        np.testing.assert_array_equal(res["cortex"][1].time, np.arange(1, 11) * 100.0 - 80.0)
+        res = net.simulate(init=init, T=4000.0, warmup=200.0)
+        assert res["cortex"][0].data.shape == (40, 10, 2)
+        assert res["cortex"][1].data.shape == (2, 10, 1)  # BOLD at TR = 2 s
+        assert res["cortex"][2].data.shape == (40, 10, 1)
+        assert res["thalamus"][0].data.shape == (40, 2, 1)
+        np.testing.assert_array_equal(res["cortex"][1].time, [2000.0, 4000.0])
+        np.testing.assert_array_equal(res["cortex"][2].time, np.arange(1, 41) * 100.0 - 80.0)
         for name in ("cortex", "thalamus"):
             for series in res[name]:
                 assert np.all(np.isfinite(series.data))
