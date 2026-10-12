@@ -2,12 +2,14 @@
 
 A subnetwork's buffer is `(horizon, n_nodes, d_o)`. The observable of its sample `s` -- the one
 for tick `s * m` -- sits in slot `s mod horizon`, so the position of every entry follows from the
-tick counter and nothing but the observables themselves is stored.
+tick counter and nothing but the observables themselves is stored. The buffers connections read
+are derived from it, `(horizon, n_nodes)`, and addressed the same way.
 """
 
 import jax.numpy as jnp
 from jax import lax
 
+from hwbs.connectivity import select
 from hwbs.connectivity.select import PortSelection
 from hwbs.typing import Array
 
@@ -30,30 +32,26 @@ def window_mean(buffer: Array, sample: Array, window: int) -> Array:
     return jnp.mean(buffer[samples % buffer.shape[0]], axis=-3)
 
 
-def gather(
-    buffer: Array,
-    newest: Array,
-    offsets: Array,
-    selection: PortSelection,
-    cols: Array | None = None,
-) -> Array:
-    """The delayed, pi_src-reduced source value of every (target, source) pair.
+def derive(buffer: Array, sample: Array, window: int, selection: PortSelection) -> Array:
+    """Sample `sample` of a derived buffer: pi_src of the history's mean over `window` samples
+    ending at `sample`, `(..., n_nodes)`. Reducing once per source step, ahead of every read,
+    is what lets the gather move one value per node rather than `d_o` (design.md §4.8); pi is
+    linear, so it commutes with the mean and with any bridge."""
+    y = buffer[sample % buffer.shape[0]] if window == 1 else window_mean(buffer, sample, window)
+    return select.reduce(selection, y)
+
+
+def gather(buffer: Array, newest: Array, offsets: Array, cols: Array | None = None) -> Array:
+    """The delayed source value of every (target, source) pair, from a derived buffer
+    `(horizon, n_src)`.
 
     One gather over a `(n_tgt, K)` index, the shape of the coupling kernel on both paths
     (design.md §4.8): dense is `K = n_src` with `cols` the identity, left implicit here.
     `offsets` counts samples back from `newest`; a scalar (every pair reads the same sample)
     broadcasts, and the result then has the shape of `cols`.
     """
-    horizon, n_src = buffer.shape[:2]
+    horizon, n_src = buffer.shape
     slots = (newest - offsets) % horizon
     if cols is None:
         cols = jnp.arange(n_src)
-    assert selection.coefficients is not None, "a connection's pi_src is scalar-valued"
-    terms = (
-        c * buffer[slots, cols, i]
-        for i, c in zip(selection.indices, selection.coefficients, strict=True)
-    )
-    total = next(terms)
-    for term in terms:
-        total = total + term
-    return total
+    return buffer[slots, cols]

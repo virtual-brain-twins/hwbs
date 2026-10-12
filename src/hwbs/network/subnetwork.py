@@ -186,13 +186,15 @@ class Subnetwork:
         min_velocity: float | None = None,
         bridge: str | None = None,
         window: Time | None = None,
-        max_nnz: int | None = None,
+        max_fan_in: int | None = None,
     ) -> Connection:
         """Connect this subnetwork's nodes among themselves, `weights[to, from]`.
 
         `source` names the output port(s) read, `target` the input port driven. With several
         source ports, `reduce_ports` ('sum', 'mean' or coefficients) is required. Delays are
-        `delays=` in ms, or `lengths=` in mm with a `velocity=` in mm/ms; see `Connection`.
+        `delays=` in ms, or `lengths=` in mm with a `velocity=` in mm/ms. `weights` may be a
+        scipy sparse matrix, its stored entries -- explicit zeros included -- the edges, with
+        `max_fan_in=` bounding the edges arriving at any one node; see `Connection`.
 
         Returns the connection, the handle `simulate(parameters=...)` addresses it by.
         """
@@ -212,7 +214,7 @@ class Subnetwork:
             window=window,
             max_delay=max_delay,
             min_velocity=min_velocity,
-            max_nnz=max_nnz,
+            max_fan_in=max_fan_in,
         )
         self._connections.append(connection)
         self._revision += 1

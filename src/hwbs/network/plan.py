@@ -78,19 +78,26 @@ class ConnectionPlan:
     # Which of the delay leaves `ConnectionParams` carries; 'none' reads the newest sample, and
     # 'static' the delays held in `static_delays` instead.
     delays: Literal["none", "delays", "lengths", "static"]
-    # tau in base ticks, fixed at configure time: the `ceil` and `nearest` bridges only.
+    # tau in base ticks, fixed at configure time: the `ceil` and `nearest` bridges only. In the
+    # layout of the weights, so `(n_tgt, K)` for a sparse connection.
     static_delays: StaticArray | None
-    # For a `mean` bridge averaging more than one sample, the windowed-mean buffer of the source
-    # it reads, an index into its `SubnetPlan.means`; None reads the history itself.
-    mean: int | None
+    # The derived buffer of the source it reads, an index into its `SubnetPlan.derived`.
+    buffer: int
+    # K, the fan-in width, for a sparse W^c: the layout is `(n_tgt, K)` and the source nodes are
+    # `ConnectionParams.cols`. None for a dense one, `(n_tgt, n_src)` with the columns implicit.
+    fan_in: int | None = None
 
 
 @dataclass(frozen=True)
-class MeanPlan:
-    """A windowed-mean signal derived from a subnetwork's history, for the `mean` bridge: its
-    sample `s` is the mean of the history's samples `s - n_w + 1 .. s`."""
+class DerivedPlan:
+    """A signal derived from a subnetwork's history, the buffer connections read (design.md
+    §4.8): one scalar per node, reduced by a `pi^c_src` once per source step rather than at
+    every read, and for a `mean` bridge averaged over its window too -- sample `s` is
+    `pi(mean of the history's samples s - n_w + 1 .. s)`. Connections that agree on both share
+    it."""
 
-    window: int  # n_w, in samples of the subnetwork
+    selection: PortSelection  # pi_src
+    window: int  # n_w, in samples of the subnetwork; 1 reads single samples
     horizon: int  # entries, sized by the delays of the connections reading it
 
 
@@ -106,7 +113,7 @@ class SubnetPlan:
     posts: tuple[PostFn | None, ...]  # h_post per input port; None is the identity
     incoming: tuple[int, ...]  # indices into NetworkPlan.connections of those targeting it
     horizon: int  # history entries; 0 when no connection reads this subnetwork
-    means: tuple[MeanPlan, ...]  # windowed-mean buffers derived from the history, by window
+    derived: tuple[DerivedPlan, ...]  # buffers derived from the history, for the connections
     # What the subnetwork draws for, each a consumer of its PRNG key: state noise, input noise,
     # a probabilistic F. Static, so a deterministic network runs with no PRNG machinery at all.
     state_noise: bool
@@ -191,10 +198,13 @@ class ConnectionParams:
     """W^c and D^c. The delays are dynamic: everything derived from them is computed in the
     prologue, so sweeping them recompiles nothing (design.md §4.4)."""
 
-    weights: Array  # (n_tgt, n_src)
-    delays: Array | None  # tau in base ticks, (n_tgt, n_src); with delays=
-    lengths: Array | None  # mm, (n_tgt, n_src); with lengths=
+    weights: Array  # (n_tgt, n_src), or (n_tgt, K) for a sparse connection, zero in the padding
+    delays: Array | None  # tau in base ticks, laid out as the weights; with delays=
+    lengths: Array | None  # mm, laid out as the weights; with lengths=
     velocity: Array | None  # mm/ms, scalar; with lengths=
+    # The source node of each slot, (n_tgt, K), for a sparse connection: the pattern is
+    # dynamic, only its width is not (design.md §4.8). None for a dense one.
+    cols: Array | None = None
 
 
 @jax.tree_util.register_dataclass

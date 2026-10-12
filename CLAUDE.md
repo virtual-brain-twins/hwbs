@@ -111,7 +111,7 @@ x64 matters: at float32 the convergence tests measure the floor, not the method.
 
 ## Current state
 
-**M0–M6 are implemented**: `timegrid`, model protocols, `Linear` and `WilsonCowan`,
+**M0–M7 are implemented**: `timegrid`, model protocols, `Linear` and `WilsonCowan`,
 Euler/Heun, `Result`, warm-up and `state=` continuation (M0); observable ring buffers,
 intra-subnetwork connections with dynamic delays resolved in the prologue, `Coupling`/`Direct`,
 the `(n_tgt, K)` gather at `K = n_src`, `set_post`, an explicit `history=`, and
@@ -127,7 +127,12 @@ input noise (`set_input_noise`), and the provisional Dreamer-style `RSSM` with i
 `TemporalAverage` with a Balloon–Windkessel stage carried in `MonitorState`, the `Difference`,
 `Kuramoto` and `Sigmoidal` couplings, and `simulate(parameters=...)` -- overrides in user units by
 subnetwork name and connection handle (`network/parameters.py`), tracer-safe, so `vmap`/`grad`/
-`jit` reach the parameters through `simulate`, with `Result` a pytree (M6).
-Features of later stages are rejected explicitly (`NotImplementedError`) rather than absent
-silently: sparse weights.
-Work proceeds by the stages in [design.md §7](docs/design.md); M7 is next.
+`jit` reach the parameters through `simulate`, with `Result` a pytree (M6); sparse connectivity
+-- a scipy sparse `weights=` canonicalized into edges (`connectivity/sparse.py`), the fan-in-major
+`(n_tgt, K)` layout through the same gather as dense, `max_fan_in=` bounding `K` (in place of
+the `max_nnz=` design.md first had), delays and the horizon read on the support, per-edge and
+whole-pattern overrides through `parameters=`, and every connection reading a buffer derived
+from the history, keyed by (`pi_src`, `n_w`) (M7).
+What is not built is rejected explicitly (`NotImplementedError`) rather than absent silently: a
+traced sparsity pattern (a `vmap` over connectomes).
+All stages of [design.md §7](docs/design.md) are implemented.

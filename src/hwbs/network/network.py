@@ -72,7 +72,7 @@ class Network:
         min_velocity: float | None = None,
         bridge: str | None = None,
         window: Time | None = None,
-        max_nnz: int | None = None,
+        max_fan_in: int | None = None,
     ) -> Connection:
         """Connect output port(s) of one subnetwork to an input port of another,
         `weights[to, from]` of shape `(n_tgt, n_src)`.
@@ -102,7 +102,7 @@ class Network:
             window=window,
             max_delay=max_delay,
             min_velocity=min_velocity,
-            max_nnz=max_nnz,
+            max_fan_in=max_fan_in,
         )
         self._connections.append(connection)
         self._revision += 1
@@ -166,6 +166,11 @@ class Network:
         may be traced, so this is the route to sweeps with `vmap` and gradients with `grad`;
         none of them recompiles. What draws, and how far a connection may reach, are fixed by
         the spec: delays stay within `max_delay`, checked here unless traced.
+
+        A sparse connection takes its per-edge values edge by edge, `(nnz,)` in the order of a
+        canonical CSR matrix's `.data` (`connection.edges`); `delays` and `lengths` may also be
+        a matrix read on the edges. A scipy sparse `weights` replaces the pattern itself: given
+        concretely, and with rows no wider than the connection's `max_fan_in`.
         """
         if (init is None) == (state is None):
             raise ConfigurationError("give exactly one of init= and state=")

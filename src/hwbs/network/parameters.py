@@ -5,6 +5,10 @@ The overrides are given in user units, under the names the spec uses -- `paramet
 `velocity` of a connection by the handle `connect()` returned -- and are converted here into
 the `Params` the runtime takes. Everything not named keeps its configured value.
 
+A sparse connection takes its per-edge quantities edge by edge, `(nnz,)` in the canonical order
+of `connectivity/sparse.py`; a scipy sparse `weights` replaces the pattern, on the host, within
+the fan-in width the layout was compiled for (design.md §4.8).
+
 The conversion is written on the leaves with `jnp`, so a leaf may be a tracer: this is the route
 by which `grad`, `vmap` and `jit` reach the parameters. What only a concrete value allows -- the
 bounds, finiteness, the parameter ranges -- is checked when the value is concrete and skipped
@@ -18,13 +22,15 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 import numpy as np
+import scipy.sparse
+from jax.experimental.sparse import JAXSparse
 
 from hwbs import noise
-from hwbs.connectivity import delays
+from hwbs.connectivity import delays, sparse
 from hwbs.connectivity.connection import Connection
 from hwbs.errors import ConfigurationError, PortError
 from hwbs.models.params import warn_out_of_range
-from hwbs.network.plan import ConnectionParams, NetworkPlan, Params, SubnetParams
+from hwbs.network.plan import ConnectionParams, ConnectionPlan, NetworkPlan, Params, SubnetParams
 from hwbs.network.subnetwork import Subnetwork
 from hwbs.runtime.state import float_dtype
 from hwbs.typing import Array, ArrayLike
@@ -66,8 +72,8 @@ def override(
             k = next((k for k, c in enumerate(connections) if c is key), None)
             if k is None:
                 raise ConfigurationError(f"parameters= names {key.label}, not part of this network")
-            mode = net.connections[k].delays
-            connection_params[k] = _connection(key, mode, net, connection_params[k], value)
+            cp = net.connections[k]
+            connection_params[k] = _connection(key, cp, net, connection_params[k], value)
         else:
             raise TypeError(
                 "parameters= is keyed by subnetwork name or by the connection connect() "
@@ -132,22 +138,46 @@ def _subnetwork(
 
 
 def _connection(
-    c: Connection, mode: str, net: NetworkPlan, current: ConnectionParams, value: object
+    c: Connection, cp: ConnectionPlan, net: NetworkPlan, current: ConnectionParams, value: object
 ) -> ConnectionParams:
     where = f"parameters[{c.label}]"
     entries = _entries(value, CONNECTION_KEYS, where)
     shape = (c.target.size, c.source.size)
     result = current
+    # The edges this run reads, and their layout: the configured ones unless `weights` gives a
+    # new pattern, which then has every per-edge quantity read on it afresh.
+    support = c.edges
+    layout = None if c.edges is None else sparse.layout(c.edges, _width(cp))
+    repatterned = False
 
     if "weights" in entries:
-        weights = _matrix(entries["weights"], shape, f"{where}['weights']", nonnegative=False)
-        result = replace(result, weights=weights)
+        here = f"{where}['weights']"
+        given = entries["weights"]
+        if support is not None and scipy.sparse.issparse(given):
+            if cp.delays == "static":
+                raise ConfigurationError(
+                    f"{here}: bridge '{c.bridge}' keeps its delays static, laid out on the "
+                    "configured edges, so the pattern cannot be replaced; give the values on "
+                    "those edges instead"
+                )
+            support = sparse.canonical(given, shape, "weights", here, nonnegative=False)
+            sparse.fits(support, _width(cp), c.label, here)
+            layout = sparse.layout(support, _width(cp))
+            repatterned = True
+            weights = jnp.asarray(support.values, dtype=float_dtype())
+            result = replace(result, cols=jnp.asarray(layout.cols))
+        else:
+            weights, _ = _pairs(
+                given, "weights", shape, support, here, nonnegative=False, dense=False
+            )
+        result = replace(result, weights=_place(layout, weights))
 
     given = [name for name in ("delays", "lengths", "velocity") if name in entries]
-    if not given:
+    if not given and not repatterned:
         return result
+    mode = cp.delays
     declared = {"delays": ("delays",), "lengths": ("lengths", "velocity")}.get(mode, ())
-    if mode == "static":
+    if given and mode == "static":
         raise ConfigurationError(
             f"{where}: bridge '{c.bridge}' keeps its delays static, fixed at configure time "
             "where they are checked for causality, so they cannot be overridden"
@@ -162,31 +192,52 @@ def _connection(
 
     longest = None
     if mode == "delays":
-        ms = _matrix(entries["delays"], shape, f"{where}['delays']", nonnegative=True)
-        if (array := _concrete(entries["delays"])) is not None:
-            longest = float(np.max(array))
-            ticks = jnp.asarray(delays.to_ticks(np.broadcast_to(array, shape), net.dt_base))
+        if "delays" in entries:
+            ms, concrete = _pairs(
+                entries["delays"], "delays", shape, support, f"{where}['delays']", nonnegative=True
+            )
+        else:
+            concrete = c.on_support("delays", support, where)
+            assert concrete is not None
+            ms = jnp.asarray(concrete, dtype=float_dtype())
+        if concrete is not None:
+            longest = float(np.max(concrete, initial=0.0))
+            ticks = jnp.asarray(delays.to_ticks(concrete, net.dt_base))
         else:
             ticks = delays.snap(ms * net.dt_base.denominator / net.dt_base.numerator)
-        result = replace(result, delays=ticks.astype(float_dtype()))
-    else:
-        lengths = result.lengths
-        velocity = result.velocity
-        assert lengths is not None and velocity is not None
+        result = replace(result, delays=_place(layout, ticks.astype(float_dtype())))
+    elif mode == "lengths":
         if "lengths" in entries:
-            lengths = _matrix(entries["lengths"], shape, f"{where}['lengths']", nonnegative=True)
+            lengths, concrete_lengths = _pairs(
+                entries["lengths"],
+                "lengths",
+                shape,
+                support,
+                f"{where}['lengths']",
+                nonnegative=True,
+            )
+        else:
+            concrete_lengths = c.on_support("lengths", support, where)
+            assert concrete_lengths is not None
+            lengths = jnp.asarray(concrete_lengths, dtype=float_dtype())
+        velocity = result.velocity
+        concrete_velocity: np.ndarray | None = np.asarray(c.velocity)
         if "velocity" in entries:
             velocity = jnp.asarray(entries["velocity"], dtype=float_dtype())
             if velocity.shape != ():
                 raise ConfigurationError(
                     f"{where}['velocity'] has shape {velocity.shape}; expected a scalar"
                 )
-            if (v := _concrete(velocity)) is not None and not (np.isfinite(v) and v > 0):
-                raise ConfigurationError(f"{where}['velocity'] must be positive, got {float(v)}")
-        concrete_lengths, concrete_velocity = _concrete(lengths), _concrete(velocity)
+            concrete_velocity = _concrete(velocity)
+            if concrete_velocity is not None and not (
+                np.isfinite(concrete_velocity) and concrete_velocity > 0
+            ):
+                raise ConfigurationError(
+                    f"{where}['velocity'] must be positive, got {float(concrete_velocity)}"
+                )
         if concrete_lengths is not None and concrete_velocity is not None:
-            longest = float(np.max(concrete_lengths)) / float(concrete_velocity)
-        result = replace(result, lengths=lengths, velocity=velocity)
+            longest = float(np.max(concrete_lengths, initial=0.0)) / float(concrete_velocity)
+        result = replace(result, lengths=_place(layout, lengths), velocity=velocity)
 
     if longest is not None and longest > c.max_delay:
         raise ConfigurationError(
@@ -195,6 +246,68 @@ def _connection(
             "to reach further"
         )
     return result
+
+
+def _width(cp: ConnectionPlan) -> int:
+    assert cp.fan_in is not None
+    return cp.fan_in
+
+
+def _place(layout: sparse.Layout | None, values: Array) -> Array:
+    return values if layout is None else layout.place(values)
+
+
+def _pairs(
+    value: object,
+    name: str,
+    shape: tuple[int, int],
+    support: sparse.Edges | None,
+    where: str,
+    *,
+    nonnegative: bool,
+    dense: bool = True,
+) -> tuple[Array, np.ndarray | None]:
+    """A per-pair override on the support the run reads, and its float64 value when concrete.
+
+    Dense, an `(n_tgt, n_src)` matrix. Sparse, the values edge by edge in canonical order,
+    `(nnz,)`; or, where `dense`, a matrix read on the edges -- a dense one, or a scipy sparse
+    one storing every edge. A dense `weights` is not read on the edges: the entries off them
+    would be dropped without a word, and nothing switches between the paths silently.
+    """
+    if isinstance(value, JAXSparse):
+        raise NotImplementedError(
+            f"{where}: a traced sparsity pattern is not supported yet; a pattern is replaced "
+            "by a scipy sparse matrix, its values by an (nnz,) array"
+        )
+    if support is None:
+        if scipy.sparse.issparse(value):
+            raise ConfigurationError(
+                f"{where} is sparse, but the connection was declared dense; whether it is "
+                "sparse is fixed by the spec"
+            )
+        return _matrix(value, shape, where, nonnegative=nonnegative), _concrete(value)
+    if scipy.sparse.issparse(value):
+        assert dense, "a sparse weights= replaces the pattern"
+        edges = sparse.canonical(value, shape, name, where, nonnegative=nonnegative)
+        concrete = sparse.on_support(edges, support, name, where)
+        return jnp.asarray(concrete, dtype=float_dtype()), concrete
+    array = jnp.asarray(value, dtype=float_dtype())
+    if array.shape == shape and dense:
+        array = array[support.rows, support.cols]
+        concrete = _concrete(value)
+        if concrete is not None:
+            concrete = concrete[support.rows, support.cols]
+    elif array.shape == (support.nnz,):
+        concrete = _concrete(value)
+    else:
+        spelled = f" or (n_tgt, n_src) = {shape} read on the edges" if dense else ""
+        raise ConfigurationError(
+            f"{where} has shape {array.shape}; the connection is sparse, so it takes "
+            f"({support.nnz},), one value per edge in canonical order{spelled}"
+        )
+    if concrete is not None:
+        _check_values(concrete, where, nonnegative=nonnegative)
+    return array, concrete
 
 
 def _entries(value: object, allowed: tuple[str, ...], where: str) -> Mapping[str, Any]:
@@ -213,7 +326,7 @@ def _mapping(value: object, where: str) -> Mapping[str, Any]:
     return value
 
 
-def _concrete(value: ArrayLike) -> np.ndarray | None:
+def _concrete(value: object) -> np.ndarray | None:
     """`value` as a float64 array, or None while it is being traced."""
     try:
         return np.asarray(value, dtype=np.float64)
@@ -238,15 +351,19 @@ def _amplitude(value: ArrayLike, size: int, where: str) -> Array:
     return array
 
 
-def _matrix(value: ArrayLike, shape: tuple[int, int], where: str, *, nonnegative: bool) -> Array:
+def _matrix(value: object, shape: tuple[int, int], where: str, *, nonnegative: bool) -> Array:
     array = jnp.asarray(value, dtype=float_dtype())
     if array.shape != shape:
         raise ConfigurationError(
             f"{where} has shape {array.shape}; expected (n_tgt, n_src) = {shape}"
         )
     if (v := _concrete(value)) is not None:
-        if not np.all(np.isfinite(v)):
-            raise ConfigurationError(f"{where} must be finite")
-        if nonnegative and np.any(v < 0):
-            raise ConfigurationError(f"{where} must be non-negative")
+        _check_values(v, where, nonnegative=nonnegative)
     return array
+
+
+def _check_values(v: np.ndarray, where: str, *, nonnegative: bool) -> None:
+    if not np.all(np.isfinite(v)):
+        raise ConfigurationError(f"{where} must be finite")
+    if nonnegative and np.any(v < 0):
+        raise ConfigurationError(f"{where} must be non-negative")

@@ -80,17 +80,17 @@ def _input(
     for c in sp.incoming:
         cp = plan.connections[c]
         weights = params.connections[c].weights
+        cols = params.connections[c].cols
         m_src = plan.subnet(cp.source).ticks
-        source = incoming[cp.source]
-        buffer = source.history if cp.mean is None else source.means[cp.mean]
-        assert buffer is not None, f"{cp.label}: the source keeps no history"
+        buffer = incoming[cp.source].derived[cp.buffer]
 
+        # Dense or sparse, one gather over (n_tgt, K) and a sum over K (design.md §4.8).
         newest = history.newest_sample(tick, m_src)
         read = offsets[c][phase % m_src]
-        src = history.gather(buffer, newest, read.offsets, cp.selection)
+        src = history.gather(buffer, newest, read.offsets, cols)
         if read.weight is not None:
             assert read.upper is not None
-            upper = history.gather(buffer, newest, read.upper, cp.selection)
+            upper = history.gather(buffer, newest, read.upper, cols)
             src = src + read.weight * (upper - src)
         src = jnp.broadcast_to(src, weights.shape)
         tgt = None

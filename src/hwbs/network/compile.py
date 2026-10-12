@@ -1,6 +1,7 @@
 """Spec -> Plan + Params. Host-side, run by `configure()`."""
 
 import math
+import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -10,9 +11,10 @@ import numpy as np
 
 from hwbs import timegrid
 from hwbs.connectivity import bridge as bridges
-from hwbs.connectivity import delays
+from hwbs.connectivity import delays, sparse
 from hwbs.connectivity.connection import Connection
-from hwbs.errors import ConfigurationError
+from hwbs.connectivity.select import PortSelection
+from hwbs.errors import ConfigurationError, PaddingWarning
 from hwbs.integrate import STEPPERS, discrete
 from hwbs.models.base import ContinuousModel, DiscreteModel
 from hwbs.models.params import warn_out_of_range
@@ -22,7 +24,7 @@ from hwbs.monitors.temporal import resolve_timing
 from hwbs.network.plan import (
     ConnectionParams,
     ConnectionPlan,
-    MeanPlan,
+    DerivedPlan,
     MonitorPlan,
     NetworkPlan,
     Params,
@@ -90,15 +92,13 @@ def compile_network(
 
     connections = ordered_connections(subnets, connected)
     windows = [_window(c) for c in connections]
-    means = _means(connections, windows, schedule)
+    derived = _derived(connections, windows, schedule)
     horizons = _horizons(names, connections, windows, schedule)
     connection_plans = []
     connection_params = []
     for c, n_w in zip(connections, windows, strict=True):
-        mean = None
-        if n_w > 1:
-            mean = [mp.window for mp in means[c.source.name]].index(n_w)
-        plan, params = _compile_connection(c, schedule, mean)
+        keys = [(dp.selection, dp.window) for dp in derived[c.source.name]]
+        plan, params = _compile_connection(c, schedule, keys.index((c.selection, n_w)))
         connection_plans.append(plan)
         connection_params.append(params)
 
@@ -121,7 +121,7 @@ def compile_network(
                 posts=_posts(s, [connections[k] for k in incoming]),
                 incoming=incoming,
                 horizon=horizons[s.name],
-                means=means[s.name],
+                derived=derived[s.name],
                 state_noise=bool(s.state_noise),
                 input_noise=bool(s.input_noise),
                 stochastic=isinstance(s.model, DiscreteModel) and bool(s.model.stochastic),
@@ -177,22 +177,33 @@ def _longest(c: Connection, schedule: Schedule) -> float:
     return float(delays.to_ticks(np.asarray(c.max_delay), schedule.dt_base))
 
 
-def _means(
+# A derived buffer is shared by the connections agreeing on pi_src and n_w.
+type _DerivedKey = tuple[PortSelection, int]
+
+
+def _derived(
     connections: Sequence[Connection], windows: Sequence[int], schedule: Schedule
-) -> dict[str, tuple[MeanPlan, ...]]:
-    """The windowed-mean buffers each subnetwork keeps: one per distinct n_w of the `mean`
-    bridges reading it, sized by their delays. A window of one sample is the history itself."""
-    longest: dict[str, dict[int, float]] = {name: {} for name in schedule.ticks}
+) -> dict[str, tuple[DerivedPlan, ...]]:
+    """The derived buffers each subnetwork keeps: one per distinct (pi_src, n_w) among the
+    connections reading it, sized by their delays. Sorted by that key, so that neither the
+    order of the subnetworks nor that of the connections decides the layout of the state."""
+    longest: dict[str, dict[_DerivedKey, float]] = {name: {} for name in schedule.ticks}
     for c, n_w in zip(connections, windows, strict=True):
-        if n_w > 1:
-            by_window = longest[c.source.name]
-            by_window[n_w] = max(by_window.get(n_w, 0.0), _longest(c, schedule))
+        by_key = longest[c.source.name]
+        key = (c.selection, n_w)
+        by_key[key] = max(by_key.get(key, 0.0), _longest(c, schedule))
+
+    def order(key: _DerivedKey) -> tuple[int, tuple[int, ...], tuple[float, ...]]:
+        selection, n_w = key
+        assert selection.coefficients is not None
+        return n_w, selection.indices, selection.coefficients
+
     return {
         name: tuple(
-            MeanPlan(n_w, delays.horizon(by_window[n_w], schedule.ticks[name]))
-            for n_w in sorted(by_window)
+            DerivedPlan(key[0], key[1], delays.horizon(by_key[key], schedule.ticks[name]))
+            for key in sorted(by_key, key=order)
         )
-        for name, by_window in longest.items()
+        for name, by_key in longest.items()
     }
 
 
@@ -224,7 +235,7 @@ def _horizons(
 
 
 def _compile_connection(
-    c: Connection, schedule: Schedule, mean: int | None
+    c: Connection, schedule: Schedule, buffer: int
 ) -> tuple[ConnectionPlan, ConnectionParams]:
     if c.bridge is None and c.source._dt != c.target._dt:
         raise ConfigurationError(
@@ -232,6 +243,10 @@ def _compile_connection(
         )
     bridge = "floor" if c.bridge is None else c.bridge
     dtype = float_dtype()
+    # Everything per pair goes into the layout of the weights: as it is for a dense connection,
+    # edge by edge into (n_tgt, K) for a sparse one.
+    layout = None if c.edges is None else sparse.layout(c.edges, _width(c))
+    place = jnp.asarray if layout is None else layout.place
     delay_ticks = lengths = velocity = static = None
     if bridge in bridges.STATIC:
         # Fixed at configure time, where rounding up can be checked against causality.
@@ -239,16 +254,25 @@ def _compile_connection(
         ms = np.zeros(()) if c.delays is None and c.lengths is None else _delays_ms(c)
         static = delays.to_ticks(ms, schedule.dt_base)
         _check_causal(c, bridge, ms, static, schedule)
+        if layout is not None and static.ndim:
+            static = layout.place_host(static)
     elif c.delays is not None:
         mode = "delays"
-        delay_ticks = jnp.asarray(delays.to_ticks(c.delays, schedule.dt_base), dtype=dtype)
+        delay_ticks = place(jnp.asarray(delays.to_ticks(c.delays, schedule.dt_base), dtype=dtype))
     elif c.lengths is not None:
         mode = "lengths"
-        lengths = jnp.asarray(c.lengths, dtype=dtype)
+        lengths = place(jnp.asarray(c.lengths, dtype=dtype))
         velocity = jnp.asarray(c.velocity, dtype=dtype)
     else:
         mode = "none"
 
+    cols = None
+    if layout is not None:
+        assert c.edges is not None
+        cols = jnp.asarray(layout.cols)
+        message = sparse.padding(c.edges, _width(c), declared=_width(c) > c.edges.width)
+        if message is not None:
+            warnings.warn(f"{c.label}: {message}", PaddingWarning, stacklevel=2)
     _check_coupling(c, dtype)
     plan = ConnectionPlan(
         label=c.label,
@@ -261,15 +285,22 @@ def _compile_connection(
         bridge=bridge,
         delays=mode,
         static_delays=None if static is None else StaticArray.of(static),
-        mean=mean,
+        buffer=buffer,
+        fan_in=c.fan_in,
     )
     params = ConnectionParams(
-        weights=jnp.asarray(c.weights, dtype=dtype),
+        weights=place(jnp.asarray(c.weights, dtype=dtype)),
         delays=delay_ticks,
         lengths=lengths,
         velocity=velocity,
+        cols=cols,
     )
     return plan, params
+
+
+def _width(c: Connection) -> int:
+    assert c.fan_in is not None
+    return c.fan_in
 
 
 def _delays_ms(c: Connection) -> np.ndarray:
@@ -286,12 +317,17 @@ def _check_causal(
     reject a delay for which they do, at any phase the target reads at (design.md §4.4)."""
     m_src = schedule.ticks[c.source.name]
     m_tgt = schedule.ticks[c.target.name]
+    # Pair by pair on the support, so padding never fails the check.
+    shape = (c.target.size, c.source.size) if c.edges is None else (c.edges.nnz,)
     for r in read_phases(m_tgt, m_src, schedule.superstep):
-        shape = (c.target.size, c.source.size)
         causal = np.broadcast_to(bridges.is_causal(bridges.read(bridge, ticks, m_src, r), r), shape)
         if not causal.all():
-            i, j = np.argwhere(~causal)[0]
-            tau = float(np.broadcast_to(ms, shape)[i, j])
+            first = np.argwhere(~causal)[0]
+            tau = float(np.broadcast_to(ms, shape)[tuple(first)])
+            if c.edges is None:
+                i, j = first
+            else:
+                i, j = c.edges.rows[first[0]], c.edges.cols[first[0]]
             raise ConfigurationError(
                 f"{c.label}: bridge '{bridge}' would read the source ahead of the target's own "
                 f"time, for the delay of {tau:g} ms from source node {j} to target node {i}: "
@@ -342,7 +378,7 @@ def _posts(s: Subnetwork, incoming: Sequence[Connection]) -> tuple[PostFn | None
 
 
 def _check_coupling(c: Connection, dtype: np.dtype) -> None:
-    shape = (c.target.size, c.source.size)
+    shape = (c.target.size, c.source.size if c.fan_in is None else c.fan_in)
     src = jax.ShapeDtypeStruct(shape, dtype)
     tgt = jax.ShapeDtypeStruct((shape[0], 1), dtype) if c.coupling.needs_target else None
     out = jax.eval_shape(c.coupling.pre, src, tgt)

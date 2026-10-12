@@ -15,3 +15,7 @@ class RateError(ConfigurationError):
 
 class ParameterRangeWarning(UserWarning):
     """A parameter value lies outside the range its model declares as meaningful."""
+
+
+class PaddingWarning(UserWarning):
+    """A sparse connection's fan-in layout holds many more slots than edges (design.md §4.8)."""

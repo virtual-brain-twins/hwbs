@@ -30,9 +30,9 @@ class SubnetState:
     # Observables of the last `horizon` samples, sample s in slot s mod horizon; None when no
     # connection reads this subnetwork.
     history: Array | None  # (horizon, n_nodes, d_o)
-    # The windowed means derived from the history for the `mean` bridge, one per SubnetPlan.means
-    # and addressed the same way, sample s in slot s mod its own horizon.
-    means: tuple[Array, ...]  # (horizon, n_nodes, d_o)
+    # The buffers connections read, derived from the history, one per SubnetPlan.derived and
+    # addressed the same way, sample s in slot s mod its own horizon.
+    derived: tuple[Array, ...]  # (horizon, n_nodes)
     # Per monitor, its ring of newest samples and the state of its transform, if any.
     monitors: tuple[MonitorState, ...]
     # The subnetwork's PRNG key, split once per step; None for one that does not draw. Riding
@@ -99,23 +99,23 @@ def initial_state(
         subnets[sp.name] = SubnetState(
             x=x,
             history=past,
-            means=initial_means(sp, past),
+            derived=initial_derived(sp, past),
             monitors=monitors,
             key=keys[sp.name] if sp.noisy else None,
         )
     return SimState(subnets=subnets, n=jnp.zeros((), dtype=tick_dtype()))
 
 
-def initial_means(sp: "SubnetPlan", past: Array | None) -> tuple[Array, ...]:
-    """The windowed means at t = 0, derived from the past the history holds exactly as the
+def initial_derived(sp: "SubnetPlan", past: Array | None) -> tuple[Array, ...]:
+    """The derived buffers at t = 0, derived from the past the history holds exactly as the
     loop derives them later -- which is what the history's extra `n_w` entries are for."""
-    means = []
-    for mp in sp.means:
-        assert past is not None, f"subnetwork '{sp.name}' keeps windowed means but no history"
-        samples = jnp.arange(1 - mp.horizon, 1)
-        values = history.window_mean(past, samples, mp.window)
-        means.append(values[jnp.argsort(samples % mp.horizon)])
-    return tuple(means)
+    derived = []
+    for dp in sp.derived:
+        assert past is not None, f"subnetwork '{sp.name}' keeps derived buffers but no history"
+        samples = jnp.arange(1 - dp.horizon, 1)
+        values = history.derive(past, samples, dp.window, dp.selection)
+        derived.append(values[jnp.argsort(samples % dp.horizon)])
+    return tuple(derived)
 
 
 def _check_history_names(
@@ -225,16 +225,16 @@ def check_state(net: "NetworkPlan", state: SimState) -> SimState:
             past = _checked(sub.history, shape, f"a history for {where}")
         elif sub.history is not None:
             _checked(sub.history, None, f"a history for {where}")
-        if len(sub.means) != len(sp.means):
+        if len(sub.derived) != len(sp.derived):
             raise ConfigurationError(
-                f"state= holds {len(sub.means)} windowed-mean buffer(s) for {where}, which "
-                f"keeps {len(sp.means)}. Was it produced by this network, configured as it is now?"
+                f"state= holds {len(sub.derived)} derived buffer(s) for {where}, which keeps "
+                f"{len(sp.derived)}. Was it produced by this network, configured as it is now?"
             )
-        means = []
-        for mp, m in zip(sp.means, sub.means, strict=True):
-            mean = _checked(m, (mp.horizon, sp.size, sp.n_outputs), f"a windowed mean for {where}")
-            assert mean is not None
-            means.append(mean)
+        derived = []
+        for dp, d in zip(sp.derived, sub.derived, strict=True):
+            buffer = _checked(d, (dp.horizon, sp.size), f"a derived buffer for {where}")
+            assert buffer is not None
+            derived.append(buffer)
         if len(sub.monitors) != len(sp.monitors):
             raise ConfigurationError(
                 f"state= holds {len(sub.monitors)} monitor state(s) for {where}, which has "
@@ -259,7 +259,7 @@ def check_state(net: "NetworkPlan", state: SimState) -> SimState:
         subnets[sp.name] = SubnetState(
             x=x,
             history=past,
-            means=tuple(means),
+            derived=tuple(derived),
             monitors=tuple(monitors),
             key=_checked_key(sp, sub.key, where),
         )

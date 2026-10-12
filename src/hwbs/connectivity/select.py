@@ -105,3 +105,17 @@ def apply(selection: PortSelection, y: Array) -> Array:
         return picked
     weights = jnp.asarray(selection.coefficients, dtype=y.dtype)
     return jnp.sum(picked * weights, axis=-1, keepdims=True)
+
+
+def reduce(selection: PortSelection, y: Array) -> Array:
+    """A scalar-valued pi: `(..., d_o)` observables -> `(...)`.
+
+    Term by term, in the order the ports were named, so that a single port is the exact value
+    rather than the result of a reduction.
+    """
+    assert selection.coefficients is not None, "a connection's pi_src is scalar-valued"
+    terms = (c * y[..., i] for i, c in zip(selection.indices, selection.coefficients, strict=True))
+    total = next(terms)
+    for term in terms:
+        total = total + term
+    return total

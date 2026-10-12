@@ -51,14 +51,17 @@ def _superstep(
             sample = tick // sp.ticks + 1
             k = i * (plan.superstep // sp.ticks) + p // sp.ticks
             buffer = previous.history
-            means = previous.means
+            derived = previous.derived
             if buffer is not None:
                 buffer = history.write(buffer, sample, y)
-                # The windowed means the `mean` bridge reads, derived once per step here rather
-                # than per connection at the read (design.md §4.4).
-                means = tuple(
-                    history.write(m, sample, history.window_mean(buffer, sample, mp.window))
-                    for mp, m in zip(sp.means, means, strict=True)
+                # What the connections read -- reduced by pi_src, averaged for the `mean`
+                # bridge -- derived once per step here rather than per pair at the read
+                # (design.md §4.4, §4.8).
+                derived = tuple(
+                    history.write(
+                        d, sample, history.derive(buffer, sample, dp.window, dp.selection)
+                    )
+                    for dp, d in zip(sp.derived, derived, strict=True)
                 )
             outs = None if outputs is None else outputs[sp.name]
             monitors, outs = _feed_monitors(sp, previous.monitors, outs, sample, k, y)
@@ -66,7 +69,7 @@ def _superstep(
                 assert outs is not None
                 outputs = {**outputs, sp.name: outs}
             updated[sp.name] = SubnetState(
-                x=x, history=buffer, means=means, monitors=monitors, key=key
+                x=x, history=buffer, derived=derived, monitors=monitors, key=key
             )
         subnets = {**incoming, **updated}
     return SimState(subnets=subnets, n=state.n + plan.superstep), outputs

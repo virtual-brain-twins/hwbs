@@ -329,13 +329,13 @@ class TestBuffers:
         _, plan, _ = net._configure_structure()
         sp = plan.subnet("src")
         assert sp.horizon == 10 + 20 + 2
-        assert [(mp.window, mp.horizon) for mp in sp.means] == [(5, 3 + 2), (20, 0 + 2)]
+        assert [(dp.window, dp.horizon) for dp in sp.derived] == [(1, 10 + 2), (5, 3 + 2), (20, 2)]
         state = net.simulate(
             init={"src": "zeros", "slow": "zeros", "slower": "zeros"}, T=2.0
         ).final_state
-        assert [m.shape for m in state.subnets["src"].means] == [(5, 2, 1), (2, 2, 1)]
+        assert [d.shape for d in state.subnets["src"].derived] == [(12, 2), (5, 2), (2, 2)]
 
-    def test_initial_means_derive_from_an_explicit_history(self, rtol):
+    def test_derived_means_start_from_an_explicit_history(self, rtol):
         """Step 0 of the target reads the mean of the last n_w entries of the given past."""
         src, tgt = _linear("src", 0.1), _linear("tgt", 0.5)
         net = hwbs.Network([src, tgt])
@@ -358,7 +358,7 @@ class TestBuffers:
         a, b = run(False), run(True)
         np.testing.assert_array_equal(a["tgt"][0].data, b["tgt"][0].data)
         np.testing.assert_array_equal(
-            a.final_state.subnets["src"].means[0], b.final_state.subnets["src"].means[0]
+            a.final_state.subnets["src"].derived[0], b.final_state.subnets["src"].derived[0]
         )
 
 
@@ -497,7 +497,7 @@ class TestMultiRateNetwork:
         )
         with pytest.raises(
             ConfigurationError,
-            match=r"holds 2 windowed-mean buffer\(s\) for subnetwork 'cortex', which keeps 3",
+            match=r"holds 4 derived buffer\(s\) for subnetwork 'cortex', which keeps 5",
         ):
             net.simulate(state=state, T=0.6)
 

@@ -7,7 +7,6 @@ from fractions import Fraction
 import jax.numpy as jnp
 import numpy as np
 import pytest
-import scipy.sparse
 
 import hwbs
 from hwbs.connectivity import bridge, delays, history
@@ -83,22 +82,28 @@ class TestHistory:
 
     def test_gather_against_numpy(self, rng):
         horizon, n_src, n_tgt, d_o = 7, 4, 3, 2
-        buffer = rng.normal(size=(horizon, n_src, d_o))
+        observables = rng.normal(size=(horizon, n_src, d_o))
         offsets = rng.integers(0, horizon - 1, size=(n_tgt, n_src))
         newest = 23
         selection = PortSelection((1, 0), (2.0, -0.5))
-        got = history.gather(
-            jnp.asarray(buffer), jnp.asarray(newest), jnp.asarray(offsets), selection
-        )
+        buffer = history.derive(jnp.asarray(observables), jnp.arange(horizon), 1, selection)
+        got = history.gather(buffer, jnp.asarray(newest), jnp.asarray(offsets))
         slots = (newest - offsets) % horizon
         cols = np.arange(n_src)[None, :]
-        expected = 2.0 * buffer[slots, cols, 1] - 0.5 * buffer[slots, cols, 0]
+        expected = 2.0 * observables[slots, cols, 1] - 0.5 * observables[slots, cols, 0]
         np.testing.assert_allclose(got, expected, rtol=1e-6)
 
+    def test_gather_through_columns(self, rng):
+        buffer = jnp.asarray(rng.normal(size=(5, 4)))
+        cols = jnp.asarray([[3, 0], [1, 1], [0, 0]])
+        offsets = jnp.asarray([[0, 1], [2, 3], [4, 0]])
+        got = history.gather(buffer, jnp.asarray(9), offsets, cols)
+        np.testing.assert_array_equal(got, np.asarray(buffer)[(9 - offsets) % 5, cols])
+
     def test_scalar_offset_broadcasts_over_sources(self, rng):
-        buffer = jnp.asarray(rng.normal(size=(3, 4, 1)))
-        got = history.gather(buffer, jnp.asarray(5), jnp.asarray(0), PortSelection((0,), (1.0,)))
-        np.testing.assert_array_equal(got, buffer[5 % 3, :, 0])
+        buffer = jnp.asarray(rng.normal(size=(3, 4)))
+        got = history.gather(buffer, jnp.asarray(5), jnp.asarray(0))
+        np.testing.assert_array_equal(got, buffer[5 % 3])
 
 
 @dataclass(frozen=True)
@@ -183,18 +188,6 @@ class TestConnectionSpec:
         with pytest.raises(error, match=match):
             subnet.add_intra_connections(**kwargs)
         assert subnet.connections == ()
-
-    @pytest.mark.parametrize(
-        ("kwargs", "match"),
-        [
-            ({"max_nnz": 10}, "sparse connectivity is not supported yet"),
-            ({"weights": scipy.sparse.eye(3, format="csr")}, "sparse weights are not supported"),
-        ],
-    )
-    def test_later_stages(self, kwargs, match):
-        kwargs = {"weights": np.eye(3), "source": "v", "target": "w"} | kwargs
-        with pytest.raises(NotImplementedError, match=match):
-            _linear().add_intra_connections(**kwargs)
 
     def test_max_delay_defaults_to_the_longest(self):
         subnet = _linear()

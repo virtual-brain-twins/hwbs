@@ -14,9 +14,10 @@ import numpy as np
 import scipy.sparse
 
 from hwbs.connectivity import bridge as bridges
-from hwbs.connectivity import select
+from hwbs.connectivity import select, sparse
 from hwbs.connectivity.coupling import Coupling, Direct
 from hwbs.connectivity.select import PortSelection, Reduction
+from hwbs.connectivity.sparse import Edges
 from hwbs.errors import ConfigurationError, PortError
 from hwbs.timegrid import as_time
 from hwbs.typing import ArrayLike, PortName, Time
@@ -32,6 +33,11 @@ class Connection:
     arguments here are its full parameter set. Delays are given either as `delays=` (ms) or as
     `lengths=` (mm) with a `velocity=` (mm/ms). `max_delay=` (or, with lengths, `min_velocity=`)
     bounds them, and so sizes the history; it defaults to the largest delay given.
+
+    `weights=` may be a scipy sparse matrix (design.md §4.8): its stored entries, explicit zeros
+    included, are the edges, and `lengths=` / `delays=` -- dense, or sparse storing at least those
+    edges -- are read on them alone. `max_fan_in=` bounds the edges arriving at any one target
+    node, the width of the layout; it defaults to the widest row of the pattern given.
     """
 
     def __init__(
@@ -51,7 +57,7 @@ class Connection:
         window: Time | None = None,
         max_delay: Time | None = None,
         min_velocity: float | None = None,
-        max_nnz: int | None = None,
+        max_fan_in: int | None = None,
     ) -> None:
         where = label
         src_subnet, src_ports = source
@@ -115,13 +121,50 @@ class Connection:
             None if window is None else as_time(window, f"{where}: window")
         )
 
-        if max_nnz is not None:
-            raise NotImplementedError(f"{where}: sparse connectivity is not supported yet")
-        self.weights = _matrix(weights, "weights", shape, where, nonnegative=False)
+        # W^c on its support: the dense matrix, or for a sparse one its values edge by edge, in the
+        # canonical order of `edges`. The delays below follow the same convention.
+        self.edges: Edges | None = None
+        self.fan_in: int | None = None  # K, for a sparse W^c
+        if scipy.sparse.issparse(weights):
+            self.edges = sparse.canonical(weights, shape, "weights", where, nonnegative=False)
+            self.weights = self.edges.values
+            self.fan_in = self._fan_in(max_fan_in, where)
+        else:
+            if max_fan_in is not None:
+                raise ConfigurationError(
+                    f"{where}: max_fan_in= bounds the edges of a sparse weights=; a dense one "
+                    "stores every pair"
+                )
+            self.weights = _matrix(weights, "weights", shape, where, nonnegative=False)
         self.label = label
         self.source = src_subnet
         self.target = tgt_subnet
         self._resolve_delays(delays, lengths, velocity, max_delay, min_velocity, shape, where)
+
+    def _fan_in(self, declared: int | None, where: str) -> int:
+        assert self.edges is not None
+        if declared is None:
+            return self.edges.width
+        n_src = self.edges.shape[1]
+        if isinstance(declared, bool) or not isinstance(declared, int | np.integer):
+            raise ConfigurationError(f"{where}: max_fan_in must be an integer, got {declared!r}")
+        if not self.edges.width <= declared <= n_src:
+            raise ConfigurationError(
+                f"{where}: max_fan_in = {declared} must lie between the widest row of the "
+                f"weights, {self.edges.width}, and the source size, {n_src}"
+            )
+        return int(declared)
+
+    def on_support(self, name: str, support: Edges | None, where: str) -> np.ndarray | None:
+        """The declared `delays` or `lengths` read on `support`: the configured edges, or a
+        pattern standing in for them; None where the connection has none."""
+        given = self._given.get(name)
+        if given is None:
+            return None
+        if support is None:
+            assert isinstance(given, np.ndarray), "a sparse delay matrix needs sparse weights"
+            return given
+        return sparse.on_support(given, support, name, where)
 
     def _resolve_delays(
         self,
@@ -133,9 +176,11 @@ class Connection:
         shape: tuple[int, int],
         where: str,
     ) -> None:
-        self.delays: np.ndarray | None = None  # ms
-        self.lengths: np.ndarray | None = None  # mm
+        self.delays: np.ndarray | None = None  # ms, on the support
+        self.lengths: np.ndarray | None = None  # mm, on the support
         self.velocity: float | None = None  # mm/ms
+        # As given, before being read on the support: a pattern override reads them afresh.
+        self._given: dict[str, np.ndarray | Edges] = {}
         declared = None if max_delay is None else float(as_time(max_delay, "max_delay"))
 
         if delays is not None and lengths is not None:
@@ -154,8 +199,10 @@ class Connection:
             return
 
         if delays is not None:
-            self.delays = _matrix(delays, "delays", shape, where, nonnegative=True)
-            longest = float(self.delays.max())
+            self._given["delays"] = self._delay_matrix(delays, "delays", shape, where)
+            self.delays = self.on_support("delays", self.edges, where)
+            assert self.delays is not None
+            longest = float(self.delays.max(initial=0.0))
             self.max_delay = longest if declared is None else declared
             if longest > self.max_delay:
                 raise ConfigurationError(
@@ -164,9 +211,11 @@ class Connection:
             return
 
         assert lengths is not None
-        self.lengths = _matrix(lengths, "lengths", shape, where, nonnegative=True)
+        self._given["lengths"] = self._delay_matrix(lengths, "lengths", shape, where)
+        self.lengths = self.on_support("lengths", self.edges, where)
+        assert self.lengths is not None
         self.velocity = _positive(velocity, "velocity", where)
-        longest = float(self.lengths.max()) / self.velocity
+        longest = float(self.lengths.max(initial=0.0)) / self.velocity
         if min_velocity is not None:
             slowest = _positive(min_velocity, "min_velocity", where)
             if self.velocity < slowest:
@@ -174,7 +223,7 @@ class Connection:
                     f"{where}: velocity = {self.velocity} mm/ms is below "
                     f"min_velocity = {slowest} mm/ms"
                 )
-            self.max_delay = float(self.lengths.max()) / slowest
+            self.max_delay = float(self.lengths.max(initial=0.0)) / slowest
         else:
             self.max_delay = longest if declared is None else declared
             if longest > self.max_delay:
@@ -182,6 +231,18 @@ class Connection:
                     f"{where}: velocity = {self.velocity} mm/ms gives delays up to {longest} ms, "
                     f"beyond max_delay = {self.max_delay} ms"
                 )
+
+    def _delay_matrix(
+        self, value: ArrayLike, name: str, shape: tuple[int, int], where: str
+    ) -> np.ndarray | Edges:
+        if not scipy.sparse.issparse(value):
+            return _matrix(value, name, shape, where, nonnegative=True)
+        if self.edges is None:
+            raise ConfigurationError(
+                f"{where}: {name} is sparse but the weights are dense; a dense weights= stores "
+                f"every pair, so it needs a dense {name}"
+            )
+        return sparse.canonical(value, shape, name, where, nonnegative=True)
 
     def __repr__(self) -> str:
         ports = self.source_ports[0] if len(self.source_ports) == 1 else list(self.source_ports)
@@ -194,8 +255,6 @@ class Connection:
 def _matrix(
     value: ArrayLike, name: str, shape: tuple[int, int], where: str, *, nonnegative: bool
 ) -> np.ndarray:
-    if scipy.sparse.issparse(value):
-        raise NotImplementedError(f"{where}: sparse {name} are not supported yet")
     matrix = np.array(value, dtype=np.float64)
     if matrix.shape != shape:
         raise ConfigurationError(
