@@ -30,6 +30,11 @@ dev = [
     "ruff>=0.9",
     "pyright>=1.1.390",
 ]
+examples = [
+    "ipykernel>=7.4.0",
+    "matplotlib>=3.11.2",
+    "tvb-library",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -60,3 +65,6 @@ pythonVersion = "3.12"
 typeCheckingMode = "basic"
 venvPath = "."
 venv = ".venv"
+
+[tool.uv.sources]
+tvb-library = { path = "../tvb-root/tvb_library", editable = true }

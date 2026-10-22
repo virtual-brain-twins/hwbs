@@ -1,23 +1,52 @@
 {
-  "build": { "dockerfile": "Dockerfile" },
+  "name": "hwbs",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+
   "features": {
+    "ghcr.io/va-h/devcontainers-features/uv:1": {},
     "ghcr.io/devcontainers/features/node:1": {},
-    "ghcr.io/anthropics/devcontainer-features/claude-code:1.0": {}
-  },
+    "ghcr.io/anthropics/devcontainer-features/claude-code:1": {}
+  },  
 
   "hostRequirements": { "gpu": true },
   "runArgs": ["--gpus", "all"],
 
   "mounts": [
-    "source=claude-code-config,target=/home/vscode/.claude,type=volume"
+    "source=claude-code-config,target=/home/vscode/.claude,type=volume",
+
+    // Shared uv download cache, so rebuilds don't re-fetch every wheel.
+    "source=uv-cache,target=/home/vscode/.cache/uv,type=volume",
+
+    "source=${localWorkspaceFolder}/../tvb-root,target=/workspaces/tvb-root,type=bind",
+
+    // venvs per-project
+    "source=hwbs-venv,target=/workspaces/hwbs/.venv,type=volume",
+    "source=tvb-root-venv,target=/workspaces/tvb-root/.venv,type=volume"
   ],
   "containerEnv": {
     "CLAUDE_CONFIG_DIR": "/home/vscode/.claude",
+    "UV_LINK_MODE": "copy",
     "NVIDIA_DRIVER_CAPABILITIES": "compute,utility"
   },
 
-  "onCreateCommand": "sudo chown -R vscode:vscode /home/vscode/.claude",
-  "postCreateCommand": "uv sync --extra cuda"
+   // Fixes volume ownership, installs tvb-root's dev env, then syncs each developed project.
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-toolsai.jupyter"
+      ],
+      "settings": {
+        // Interpreter for editor features; each project still has its own venv.
+        "python.defaultInterpreterPath": "${containerWorkspaceFolder}/.venv/bin/python",
+
+        // Don't auto-activate hwbs's venv in terminals: it shadows `uv run` in the other repos.
+        "python.terminal.activateEnvironment": false
+      }
+    }
+  }
 }
 
 
