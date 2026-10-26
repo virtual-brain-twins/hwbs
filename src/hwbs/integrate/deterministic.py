@@ -1,6 +1,6 @@
 """Deterministic fixed-step integrators."""
 
-from hwbs.typing import Array, DFun, InputOf, Key, Theta
+from hwbs.typing import Array, DFun, InputOf, Theta
 
 
 def euler(
@@ -10,7 +10,7 @@ def euler(
     u_of: InputOf,
     dt: float,
     sigma: Array | None,
-    key: Key | None,
+    eta: Array | None,
 ) -> Array:
     """Forward Euler, order 1."""
     return x + dt * dfun(x, theta, u_of(0.0))
@@ -23,7 +23,7 @@ def heun(
     u_of: InputOf,
     dt: float,
     sigma: Array | None,
-    key: Key | None,
+    eta: Array | None,
 ) -> Array:
     """Heun's method (explicit trapezoidal), order 2."""
     k1 = dfun(x, theta, u_of(0.0))
@@ -38,7 +38,7 @@ def rk4(
     u_of: InputOf,
     dt: float,
     sigma: Array | None,
-    key: Key | None,
+    eta: Array | None,
 ) -> Array:
     """The classical Runge-Kutta method, order 4."""
     half = 0.5 * dt

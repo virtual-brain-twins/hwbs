@@ -257,7 +257,7 @@ names.
 is with `stochastic`: one that is gets a key of its own per node and step (§4.5), one that is not
 gets `None`, so that a network of deterministic models carries no PRNG machinery at all. A
 discrete subnetwork's stepper is a pass-through (`integrate/discrete.py`): it calls `$F$` and adds
-the state noise `$\sqrt{\Delta}\,\Sigma\,\eta$`, drawing it itself as the continuous schemes do,
+the state noise `$\sqrt{\Delta}\,\Sigma\,\eta$`, scaling it itself as the continuous schemes do,
 so the `$\sqrt{\Delta}$` sits in one place for both formalisms.
 
 **RSSM (provisional).** `models/ann/rssm.py` ships a Dreamer-style recurrent state-space model,
@@ -531,28 +531,44 @@ is one (`euler_maruyama` for `euler`, `heun_stochastic` for `heun`).
 
 `$\Sigma$` sits in `Params` as one `(n_nodes, d_s)` array per subnetwork, zero in the columns
 no noise was set on, so an amplitude can be swept or differentiated without recompiling;
-whether a subnetwork has noise at all is static, in `Plan`. The `Stepper` takes `sigma` and a
-key alongside `dt`, both `None` without noise, and draws the increment
-`$\sqrt{\Delta}\,\Sigma\,\eta$` itself. The stochastic methods are for noise that is
+whether a subnetwork has noise at all is static, in `Plan`. The `Stepper` takes `sigma` and the
+step's standard normals `$\eta$` alongside `dt`, both `None` without noise, and makes the
+increment `$\sqrt{\Delta}\,\Sigma\,\eta$` itself: the scaling, and which stages share the
+increment, belong to the scheme, while drawing `$\eta$` belongs to the loop (*Keys*, below). The stochastic methods are for noise that is
 additive and diagonal, which is all v1 has, so the Itô and Stratonovich readings coincide:
 `euler_maruyama` is `$x + \Delta f(x) + \mathrm{d}W$`, and `heun_stochastic` predicts
 `$\tilde x = x + \Delta f(x) + \mathrm{d}W$` and corrects to
 `$x + \tfrac{\Delta}{2}(f(x) + f(\tilde x)) + \mathrm{d}W$` with the same `$\mathrm{d}W$`.
 Without noise each is its deterministic counterpart, operation for operation.
 
-**Keys.** A subnetwork needing randomness carries one key in `SimState` and splits it once per
-firing, `key, k_state, k_input, k_model = split(key, 1 + n_consumers)` with the arity static,
-writing `key` back to the carry. Only the consumers present take a place — state noise, input
+**Keys.** A subnetwork needing randomness carries one key in `SimState`, which stays as it is
+over a run. Ahead of the loop it is split into one key per consumer present — state noise, input
 noise and a probabilistic `$F$`, always in that order — so a subnetwork with state noise alone
-splits in two. `k_input` draws `$\eta^{in}$` for every node and port at once; `k_model` is split
-once more over the nodes, since `$F$` is written for one node and is `vmap`ped; one with no noise and a deterministic model carries none, so a
+splits in one. The noise of the subnetwork's step `j`, the step from its sample `j` to `j + 1`,
+is drawn with `step_key(k, j)`: `j` folded into the consumer's key, low 32-bit word then high, so
+that no step count wraps into a repeat. `j` is counted on the subnetwork's own grid since the
+initial condition, warm-up included — not in base ticks, which a faster subnetwork elsewhere in
+the network would renumber. `k_input` draws `$\eta^{in}$` for every node and port at once; the
+model's step key is split once more over the nodes, since `$F$` is written for one node and is
+`vmap`ped. A subnetwork with no noise and a deterministic model carries no key, so a
 deterministic network runs with no PRNG machinery at all. Initial keys are
 `split(root, n_subnets)` assigned in **name-sorted order**, so permuting the subnetwork list
 changes nothing (§5) — sorted rather than hashed because Python's `hash()` on strings is salted
 per process. Every subnetwork takes its place in that split whether or not it draws, so adding
-noise to one leaves the streams of the others as they were. Nothing is a function of the tick
-counter: the key rides in `SimState`, so chained runs and warm-up continue the stream for free
-and the noise does not care how ticks are numbered.
+noise to one leaves the streams of the others as they were.
+
+A step's noise is thus a function of its key and its index alone. Chained runs, warm-up and
+`state=` continue the stream with no bookkeeping beyond the tick counter `SimState` already
+carries; a shorter run is a prefix of a longer one; and the noise can be drawn ahead in any
+grouping without changing it. The loop uses that: it runs **blocks** of `noise_block`
+supersteps, an outer `lax.scan` over whole blocks and one shorter block for the remainder, and
+each block starts with a single draw of the state and input noise of all its steps, `vmap`ped
+over their indices. One draw per step is a few small operations whose fixed cost dominated the
+step of a small network on CPU — about half of it for 76 nodes. `noise_block` is chosen at
+`configure()` from the normals a superstep draws (`noise.block_size`): about 1024 normals a
+block, but no fewer than 8 supersteps and no more than 64, and never more than 2^22 normals.
+It is in `NetworkPlan` and changes speed only. A probabilistic `$F$` cannot be drawn ahead, since
+the model decides its own distribution; it gets its step key per step.
 
 **The root key is `simulate(init=..., key=...)`** — a settled part of the public API, agreed
 with the project owner as the completion of `usage_sketch.py`, which calls `simulate()` with
@@ -561,9 +577,10 @@ fixed seed, so a run is reproducible unless asked otherwise, and a sweep over re
 passes distinct keys. It goes with `init=` only: a `state=` carries its own keys, and `key=`
 alongside it is an error, exactly as `history=` is.
 
-A stochastic multi-stage stepper draws **once per step, not once per stage** — Heun- and
-Milstein-type schemes need predictor and corrector to share the increment `$\Delta W$`, and a
-per-stage key silently costs the scheme its strong order.
+A stochastic multi-stage stepper uses **one increment per step, not one per stage** — Heun-
+and Milstein-type schemes need predictor and corrector to share the increment `$\Delta W$`, and
+a per-stage draw silently costs the scheme its strong order. The stepper is accordingly given one
+standard normal per state entry and step.
 
 ### 4.6 Monitors
 
@@ -847,7 +864,7 @@ bridge weights (§4.4). Once per call, so it is invisible next to the loop.
      one (n_tgt, K) gather per connection with K = n_src on the dense path (§4.8)
 2  pre-coupling, weights, sum over couplings per input port
 3  h_post per port; then input noise (discrete-time only)
-4  step: x <- stepper(dynamics, x, theta, u_of, dt, sigma, key); state noise enters here
+4  step: x <- stepper(dynamics, x, theta, u_of, dt, sigma, eta); state noise enters here
      u_of is a callable of stage time; v1 returns the same u for every stage
 5  y = observe(x, theta); push into the ring buffer, advance the pointer
 6  feed monitors; write to output arrays on emit ticks
@@ -945,7 +962,10 @@ Documented, not solved, in v1.
   undershoot, a return to rest; and a `Bold` window is the offline average of the BOLD signal,
   rest before `t = 0`.
 - **Warm-up and chaining.** `simulate(T=2T)` equals `simulate(T)` followed by
-  `simulate(T, state=res.final_state)`, noise stream included. And `simulate(T, warmup=W)`
+  `simulate(T, state=res.final_state)`, noise stream included, and a shorter run is a prefix of a
+  longer one. The noise block size changes nothing, bitwise, whether a run is whole blocks, one
+  short block, or blocks and a remainder; nor does a faster subnetwork that renumbers the base
+  ticks. And `simulate(T, warmup=W)`
   equals `simulate(T=W)` with its result thrown away followed by `simulate(T, state=...)` —
   monitor states included, which is the assertion that pins warm-up to *output discarded,
   monitors not disabled*.

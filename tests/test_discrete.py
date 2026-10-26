@@ -183,9 +183,9 @@ class TestNoise:
         )
 
     def test_key_derivation(self, rtol):
-        """The first step, drawn by hand: the subnetwork key splits into the carried key and
-        one per consumer present, in the order state, input, model; the model's key splits
-        once more over the nodes."""
+        """The first step, drawn by hand: the subnetwork key splits into one key per consumer
+        present, in the order state, input, model; step j draws with that key and j folded in,
+        low 32-bit word then high; the model's step key splits once more over the nodes."""
         n, dt, sigma, sigma_in, c = 3, 2.0, 0.2, 0.3, 0.25
         subnet = _discrete(size=n, dt=dt, stochastic=True, a=A, c=c)
         subnet.set_state_noise("x", sigma=sigma)
@@ -195,11 +195,12 @@ class TestNoise:
 
         dtype = res["ar"][0].data.dtype
         subnet_key = jax.random.split(jax.random.key(7), 1)[0]
-        _, k_state, k_input, k_model = jax.random.split(subnet_key, 4)
-        eta_state = jax.random.normal(k_state, (n, 1), dtype)
-        eta_input = jax.random.normal(k_input, (n, 1), dtype)
+        k_state, k_input, k_model = jax.random.split(subnet_key, 3)
+        first = lambda k: jax.random.fold_in(jax.random.fold_in(k, 0), 0)  # noqa: E731
+        eta_state = jax.random.normal(first(k_state), (n, 1), dtype)
+        eta_input = jax.random.normal(first(k_input), (n, 1), dtype)
         eta_model = np.stack(
-            [jax.random.normal(k, (1,), dtype) for k in jax.random.split(k_model, n)]
+            [jax.random.normal(k, (1,), dtype) for k in jax.random.split(first(k_model), n)]
         )
         expected = A + sigma_in * eta_input + c * eta_model + math.sqrt(dt) * sigma * eta_state
         np.testing.assert_allclose(res["ar"][0].data[0], expected, rtol=rtol)
@@ -289,6 +290,18 @@ class TestContracts:
             for (name, f), s in zip(_all(first).items(), _all(second).values(), strict=True)
         }
         _assert_equal(_all(whole), chained)
+
+    @pytest.mark.parametrize("block", [1, 5])
+    def test_the_noise_block_changes_nothing(self, block):
+        """All three noise sources, two rates: 12 supersteps of 1 ms in one block, as configured,
+        or one at a time, or in blocks of 5 with a remainder of 2, bitwise alike."""
+        from test_noise import record_with_block
+
+        net = mixed_network()
+        assert net._configure_structure()[1].noise_block > 12
+        configured = net.simulate(init=MIXED_INIT, T=12.0, key=3)
+        _, outputs = record_with_block(net, MIXED_INIT, 12.0, block, key=3)
+        _assert_equal(_all(configured), {name: list(outputs[name]) for name in ("rnn", "wc")})
 
     def test_warmup(self):
         net = mixed_network()

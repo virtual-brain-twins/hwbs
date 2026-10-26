@@ -1,6 +1,8 @@
 """State noise end to end: statistics against the Ornstein-Uhlenbeck process, the PRNG threading,
 and the configuration checks (design.md §4.5, §6)."""
 
+import dataclasses
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -45,6 +47,17 @@ def noisy_delayed_wc_network():
 
 def _data(res, name):
     return [np.asarray(s.data) for s in res[name]]
+
+
+def record_with_block(net, init, T, block, key=0):
+    """A recorded run with the noise drawn `block` supersteps at a time, bypassing the
+    configured block size: (final state, outputs by subnetwork)."""
+    from hwbs.runtime import loop, state
+
+    _, plan, params = net._configure_structure()
+    run = net._plan(T, None).run
+    start = state.initial_state(plan, params, init, key=key)
+    return loop.record(dataclasses.replace(plan, noise_block=block), run, params, start)
 
 
 class TestStatistics:
@@ -126,6 +139,45 @@ class TestStream:
         assert keys[0] is not None and keys[1] is not None
         np.testing.assert_array_equal(jax.random.key_data(keys[0]), jax.random.key_data(keys[1]))
 
+    @pytest.mark.parametrize("block", [1, 7, 300])
+    def test_the_noise_block_changes_nothing(self, block):
+        """The block size sets speed alone. 300 supersteps run as 4 blocks of the configured 64
+        and a remainder of 44; against one superstep at a time, 7 (a remainder of 6) and the
+        whole run as one block, the result is the same, bitwise, final state included."""
+        net = noisy_delayed_wc_network()
+        init = {"wc": {"e": [0.1, 0.2, 0.0], "i": 0.05}}
+        assert net._configure_structure()[1].noise_block == 64
+        configured = net.simulate(init=init, T=30.0, key=2)
+        final, outputs = record_with_block(net, init, 30.0, block, key=2)
+        for a, b in zip(_data(configured, "wc"), outputs["wc"], strict=True):
+            np.testing.assert_array_equal(a, b)
+        np.testing.assert_array_equal(configured.final_state.subnets["wc"].x, final.subnets["wc"].x)
+
+    def test_a_shorter_run_is_a_prefix_of_a_longer_one(self):
+        net = noisy_delayed_wc_network()
+        init = {"wc": {"e": [0.1, 0.2, 0.0], "i": 0.05}}
+        short = net.simulate(init=init, T=13.0)["wc"][0].data
+        long = net.simulate(init=init, T=30.0)["wc"][0].data
+        np.testing.assert_array_equal(short, long[: len(short)])
+
+    def test_the_noise_ignores_how_ticks_are_numbered(self):
+        """A step's noise is indexed on its subnetwork's own grid: an unrelated faster
+        subnetwork, which refines the base tick, leaves it as it was."""
+
+        def run(other_dt):
+            ou = hwbs.Subnetwork(
+                Linear([[-K]]), name="ou", size=3, method="heun_stochastic", dt=0.1
+            )
+            ou.set_state_noise("x", sigma=SIGMA)
+            ou.set_monitors(monitors.Raw("x"))
+            other = hwbs.Subnetwork(
+                Linear([[-K]]), name="other", size=1, method="heun", dt=other_dt
+            )
+            net = hwbs.Network([ou, other])
+            return net.simulate(init={"ou": "zeros", "other": "zeros"}, T=5.0, key=2)["ou"][0].data
+
+        np.testing.assert_array_equal(run(0.1), run(0.025))
+
     def test_warmup_is_a_discarded_run(self):
         net = noisy_delayed_wc_network()
         init = {"wc": {"e": [0.1, 0.2, 0.0], "i": 0.05}}
@@ -157,15 +209,17 @@ class TestStream:
             np.testing.assert_array_equal(jax.random.key_data(other[name]), jax.random.key_data(k))
 
     def test_the_subnetwork_stream_is_the_first_split(self):
-        """A single subnetwork draws its first step from split(split(root, 1)[0])[1]."""
+        """A single subnetwork with state noise alone draws step j from its one consumer key,
+        split(split(root, 1)[0], 1)[0], with j folded in as two 32-bit words."""
         dt = 0.1
         res = ou_network(size=3, dt=dt, method="euler_maruyama").simulate(
             init={"ou": "zeros"}, T=dt, key=11
         )
         subnet_key = jax.random.split(jax.random.key(11), 1)[0]
-        _, k_state = jax.random.split(subnet_key)
+        k_state = jax.random.split(subnet_key, 1)[0]
+        first = jax.random.fold_in(jax.random.fold_in(k_state, 0), 0)
         dtype = res["ou"][0].data.dtype
-        expected = np.sqrt(dt) * SIGMA * jax.random.normal(k_state, (3, 1), dtype)
+        expected = np.sqrt(dt) * SIGMA * jax.random.normal(first, (3, 1), dtype)
         np.testing.assert_allclose(res["ou"][0].data[0], expected, rtol=1e-6)
 
     def test_deterministic_network_carries_no_key(self):

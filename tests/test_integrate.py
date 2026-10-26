@@ -105,7 +105,8 @@ class TestStochastic:
         x = jnp.ones((3, 2))
         u = jnp.zeros((3, 2))
         sigma = jnp.asarray([[0.0, 1.0]] * 3)
-        noisy = stepper(dfun, x, {}, lambda s: u, 0.1, sigma, key)
+        eta = jax.random.normal(key, x.shape, x.dtype)
+        noisy = stepper(dfun, x, {}, lambda s: u, 0.1, sigma, eta)
         quiet = stepper(dfun, x, {}, lambda s: u, 0.1, None, None)
         np.testing.assert_array_equal(noisy[:, 0], quiet[:, 0])
         assert np.all(np.asarray(noisy[:, 1]) != np.asarray(quiet[:, 1]))
@@ -135,7 +136,8 @@ class TestStochastic:
         @jax.jit
         def run(keys):
             def body(x, kk):
-                return stepper(dfun, x, {}, lambda s: u, dt, sig, kk), None
+                eta = jax.random.normal(kk, x.shape, x.dtype)
+                return stepper(dfun, x, {}, lambda s: u, dt, sig, eta), None
 
             return jax.lax.scan(body, jnp.zeros(n_paths), keys)[0]
 

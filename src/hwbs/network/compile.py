@@ -9,7 +9,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from hwbs import timegrid
+from hwbs import noise, timegrid
 from hwbs.connectivity import bridge as bridges
 from hwbs.connectivity import delays, sparse
 from hwbs.connectivity.connection import Connection
@@ -130,7 +130,20 @@ def compile_network(
         theta = {name: jnp.asarray(v, dtype=float_dtype()) for name, v in s.parameters.items()}
         params[s.name] = SubnetParams(theta=theta, sigma=_sigma(s), sigma_in=_sigma_in(s))
 
-    net = NetworkPlan(schedule.dt_base, schedule.superstep, tuple(plans), tuple(connection_plans))
+    # The standard normals drawn ahead per superstep: state and input noise, not a model's own.
+    drawn = sum(
+        (schedule.superstep // sp.ticks)
+        * sp.size
+        * (sp.n_state * sp.state_noise + sp.n_inputs * sp.input_noise)
+        for sp in plans
+    )
+    net = NetworkPlan(
+        schedule.dt_base,
+        schedule.superstep,
+        tuple(plans),
+        tuple(connection_plans),
+        noise_block=noise.block_size(drawn),
+    )
     return net, Params(subnets=params, connections=tuple(connection_params))
 
 

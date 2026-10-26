@@ -3,6 +3,10 @@
 Two jitted entry points: `advance` runs the loop and keeps nothing but the state (warm-up);
 `record` runs it with monitors writing into preallocated outputs. Both are built from the same
 superstep body, so a warm-up is the same arithmetic as a recorded run.
+
+The supersteps run in blocks of `plan.noise_block`, each drawing the state and input noise of
+all its steps at once (design.md §4.5). The noise of a step depends on its key and its index
+alone, so neither the block size nor where a run ends changes any result.
 """
 
 from functools import partial
@@ -11,6 +15,7 @@ import jax
 import jax.numpy as jnp
 from jax import lax
 
+from hwbs import noise
 from hwbs.connectivity import history
 from hwbs.monitors import temporal
 from hwbs.monitors.base import MonitorState
@@ -19,20 +24,70 @@ from hwbs.runtime import prologue
 from hwbs.runtime.kernel import step_subnetwork
 from hwbs.runtime.prologue import Offsets
 from hwbs.runtime.state import SimState, SubnetState
-from hwbs.typing import Array
+from hwbs.typing import Array, Key
 
 Outputs = dict[str, tuple[Array, ...]]
+# The keys of each drawing subnetwork's consumers: state noise, input noise, a probabilistic F.
+Streams = dict[str, tuple[Key | None, Key | None, Key | None]]
+# The standard normals drawn ahead, per subnetwork with state or input noise: for each, an array
+# over (firings, n_nodes, d_s) and one over (firings, n_nodes, d_I), None where absent, behind
+# any leading axis over supersteps.
+Draws = dict[str, tuple[Array | None, Array | None]]
+type Carry = tuple[SimState, Outputs | None]
+
+
+def _streams(plan: NetworkPlan, state: SimState) -> Streams:
+    streams = {}
+    for sp in plan.subnets:
+        key = state.subnets[sp.name].key
+        if key is not None:
+            streams[sp.name] = noise.consumer_keys(
+                key, sp.state_noise, sp.input_noise, sp.stochastic
+            )
+    return streams
+
+
+def _draw(plan: NetworkPlan, streams: Streams, state: SimState, length: int) -> Draws:
+    """The state and input noise of the next `length` supersteps, over (superstep, firing, ...).
+
+    Step `j` of a subnetwork -- the step from its sample `j` to `j + 1` -- draws with
+    `step_key(k, j)`, `j` counted on the subnetwork's own grid since the initial condition.
+    """
+    draws = {}
+    for sp in plan.subnets:
+        k_state, k_input, _ = streams.get(sp.name, (None, None, None))
+        if k_state is None and k_input is None:
+            continue
+        shape = (length, plan.superstep // sp.ticks, sp.size)
+        j0 = state.n // sp.ticks
+        dtype = state.subnets[sp.name].x.dtype
+        draws[sp.name] = (
+            _block(k_state, j0, (*shape, sp.n_state), dtype),
+            _block(k_input, j0, (*shape, sp.n_inputs), dtype),
+        )
+    return draws
+
+
+def _block(key: Key | None, j0: Array, shape: tuple[int, ...], dtype: jnp.dtype) -> Array | None:
+    """Normals over `shape` = (supersteps, firings, n_nodes, width), steps from `j0` on."""
+    if key is None:
+        return None
+    count = shape[0] * shape[1]
+    return noise.normals(key, j0, count, shape[2:], dtype).reshape(shape)
 
 
 def _superstep(
     plan: NetworkPlan,
     params: Params,
     offsets: Offsets,
+    streams: Streams,
     state: SimState,
     i: Array,
+    draws: Draws,
     outputs: Outputs | None,
 ) -> tuple[SimState, Outputs | None]:
-    """Advance by one superstep of `plan.superstep` base ticks; `i` counts supersteps."""
+    """Advance by one superstep of `plan.superstep` base ticks; `i` counts supersteps, and
+    `draws` holds this superstep's noise."""
     subnets = state.subnets
     for p in range(plan.superstep):
         # The firing set of each tick is static, so this is straight-line code. Every
@@ -44,12 +99,21 @@ def _superstep(
         for sp in plan.subnets:
             if p % sp.ticks:
                 continue
-            x, y, key = step_subnetwork(plan, sp, params, offsets, incoming, tick, p)
+            q = p // sp.ticks  # which firing of the superstep this is
+            eta_state, eta_input = (
+                None if eta is None else eta[q] for eta in draws.get(sp.name, (None, None))
+            )
+            k_model = streams.get(sp.name, (None, None, None))[2]
+            if k_model is not None:
+                k_model = noise.step_key(k_model, tick // sp.ticks)
+            x, y = step_subnetwork(
+                plan, sp, params, offsets, incoming, tick, p, eta_state, eta_input, k_model
+            )
             previous = incoming[sp.name]
             # Absolute index of the sample just produced, on the subnetwork's own grid, and its
             # index within the recorded run.
             sample = tick // sp.ticks + 1
-            k = i * (plan.superstep // sp.ticks) + p // sp.ticks
+            k = i * (plan.superstep // sp.ticks) + q
             buffer = previous.history
             derived = previous.derived
             if buffer is not None:
@@ -69,7 +133,7 @@ def _superstep(
                 assert outs is not None
                 outputs = {**outputs, sp.name: outs}
             updated[sp.name] = SubnetState(
-                x=x, history=buffer, derived=derived, monitors=monitors, key=key
+                x=x, history=buffer, derived=derived, monitors=monitors, key=previous.key
             )
         subnets = {**incoming, **updated}
     return SimState(subnets=subnets, n=state.n + plan.superstep), outputs
@@ -93,16 +157,38 @@ def _feed_monitors(
     return tuple(new_states), None if outs is None else tuple(new_outs)
 
 
+def _run(plan: NetworkPlan, params: Params, carry: Carry, n_supersteps: int) -> Carry:
+    """Run `n_supersteps` supersteps from `carry`: whole blocks in a scan, then the remainder
+    as one shorter block. Both lengths are static."""
+    offsets = prologue.offsets(plan, params)
+    streams = _streams(plan, carry[0])
+
+    def superstep(carry: Carry, xs: tuple[Array, Draws]) -> tuple[Carry, None]:
+        state, outputs = carry
+        i, draws = xs
+        return _superstep(plan, params, offsets, streams, state, i, draws, outputs), None
+
+    def run_block(carry: Carry, i0: Array, length: int) -> Carry:
+        draws = _draw(plan, streams, carry[0], length)
+        if length == 1:
+            return superstep(carry, (i0, jax.tree.map(lambda eta: eta[0], draws)))[0]
+        return lax.scan(superstep, carry, (i0 + jnp.arange(length), draws))[0]
+
+    block = plan.noise_block
+    n_blocks, tail = divmod(n_supersteps, block)
+    if n_blocks:
+        carry, _ = lax.scan(
+            lambda c, b: (run_block(c, b * block, block), None), carry, jnp.arange(n_blocks)
+        )
+    if tail:
+        carry = run_block(carry, jnp.asarray(n_blocks * block), tail)
+    return carry
+
+
 @partial(jax.jit, static_argnames=("plan", "n_supersteps"))
 def advance(plan: NetworkPlan, n_supersteps: int, params: Params, state: SimState) -> SimState:
     """Run `n_supersteps` supersteps and return the final state; no monitor output."""
-    offsets = prologue.offsets(plan, params)
-
-    def body(carry: SimState, i: Array) -> tuple[SimState, None]:
-        carry, _ = _superstep(plan, params, offsets, carry, i, None)
-        return carry, None
-
-    final, _ = lax.scan(body, state, jnp.arange(n_supersteps))
+    final, _ = _run(plan, params, (state, None), n_supersteps)
     return final
 
 
@@ -111,7 +197,6 @@ def record(
     plan: NetworkPlan, run: RunPlan, params: Params, state: SimState
 ) -> tuple[SimState, Outputs]:
     """Run `run.n_supersteps` supersteps, recording every monitor."""
-    offsets = prologue.offsets(plan, params)
     # Preallocated and carried rather than stacked as scan outputs: in general a monitor emits
     # a varying number of samples per superstep (design.md §4.6).
     outputs: Outputs = {
@@ -121,17 +206,11 @@ def record(
         )
         for sp, n_samples in zip(plan.subnets, run.n_samples, strict=True)
     }
-
-    def body(carry: tuple[SimState, Outputs], i: Array) -> tuple[tuple[SimState, Outputs], None]:
-        state, outputs = carry
-        state, recorded = _superstep(plan, params, offsets, state, i, outputs)
-        assert recorded is not None
-        return (state, recorded), None
-
-    (final, outputs), _ = lax.scan(body, (state, outputs), jnp.arange(run.n_supersteps))
+    final, recorded = _run(plan, params, (state, outputs), run.n_supersteps)
+    assert recorded is not None
     finished = {
         sp.name: tuple(
-            temporal.finish(mp, out) for mp, out in zip(sp.monitors, outputs[sp.name], strict=True)
+            temporal.finish(mp, out) for mp, out in zip(sp.monitors, recorded[sp.name], strict=True)
         )
         for sp in plan.subnets
     }

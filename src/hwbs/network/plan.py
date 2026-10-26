@@ -150,6 +150,8 @@ class NetworkPlan:
     superstep: int  # L, in base ticks
     subnets: tuple[SubnetPlan, ...]  # in declaration order, which is the order of `Result`
     connections: tuple[ConnectionPlan, ...]
+    # Supersteps whose noise is drawn at once (design.md §4.5); it changes speed, not results.
+    noise_block: int = 1
 
     @property
     def superstep_ms(self) -> Fraction:

@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping
 
-import jax
 import jax.numpy as jnp
 
 from hwbs import ports
@@ -21,30 +20,26 @@ def step_subnetwork(
     incoming: Mapping[str, SubnetState],
     tick: Array,
     phase: int,
-) -> tuple[Array, Array, Key | None]:
-    """x_k -> (x_{k+1}, y_{k+1}) for every node of one subnetwork, firing at `tick`, with the
-    subnetwork's key advanced past what the step drew.
+    eta_state: Array | None,
+    eta_input: Array | None,
+    k_model: Key | None,
+) -> tuple[Array, Array]:
+    """x_k -> (x_{k+1}, y_{k+1}) for every node of one subnetwork, firing at `tick`.
 
     `incoming` is the state every subnetwork firing on this tick reads; `phase` is the tick's
-    static position within the superstep.
+    static position within the superstep. `eta_state` and `eta_input` are the step's standard
+    normals, drawn ahead by the loop, and `k_model` the key a probabilistic F draws with; each
+    is None where its consumer is absent (design.md §4.5).
     """
     subnet = params.subnets[sp.name]
     theta = subnet.theta
     x = incoming[sp.name].x
-    key = incoming[sp.name].key
-    k_state = k_input = k_model = None
-    if key is not None:
-        # One split per step, into the carried key and one per consumer present, in a fixed
-        # order; which are present is static, and so is the arity (design.md §4.5).
-        consumers = (sp.state_noise, sp.input_noise, sp.stochastic)
-        key, *drawn = jax.random.split(key, 1 + sum(consumers))
-        k_state, k_input, k_model = (drawn.pop(0) if present else None for present in consumers)
 
     u = _input(plan, sp, params, offsets, incoming, tick, phase, x, theta)
-    if k_input is not None:
+    if eta_input is not None:
         # Outside h_post, per step, and not scaled by sqrt(dt) (modeling.md).
         assert subnet.sigma_in is not None
-        u = u + subnet.sigma_in * jax.random.normal(k_input, u.shape, u.dtype)
+        u = u + subnet.sigma_in * eta_input
 
     dt = float(sp.dt)
     if sp.discrete:
@@ -55,11 +50,11 @@ def step_subnetwork(
             lambda s: u,
             dt,
             subnet.sigma,
-            k_state,
+            eta_state,
         )
     else:
-        x_next = sp.stepper(sp.dynamics.dfun, x, theta, lambda s: u, dt, subnet.sigma, k_state)
-    return x_next, sp.dynamics.observe(x_next, theta), key
+        x_next = sp.stepper(sp.dynamics.dfun, x, theta, lambda s: u, dt, subnet.sigma, eta_state)
+    return x_next, sp.dynamics.observe(x_next, theta)
 
 
 def _input(

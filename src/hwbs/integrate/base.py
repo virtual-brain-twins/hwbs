@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from hwbs.typing import Array, DFun, InputOf, Key, Theta
+from hwbs.typing import Array, DFun, InputOf, Theta
 
 
 class Stepper(Protocol):
@@ -14,9 +14,10 @@ class Stepper(Protocol):
     (design.md §5); v1 returns the same `u` for every stage.
 
     `sigma` is the diagonal of the state-noise diffusion coefficient, broadcasting against `x`,
-    and `key` the key to draw it with; both are `None` without state noise. The noise is drawn
-    here and not by the caller because its sqrt(dt) scaling, and which stages share it, are part
-    of the scheme (design.md §4.5). A deterministic stepper is never given noise.
+    and `eta` the step's standard normals, one per entry of `x`; both are `None` without state
+    noise. The caller draws `eta`, a block of steps at a time (design.md §4.5), but the noise
+    increment is made here, because its sqrt(dt) scaling, and which stages share it, are part of
+    the scheme. A deterministic stepper is never given noise.
     """
 
     def __call__(
@@ -27,5 +28,5 @@ class Stepper(Protocol):
         u_of: InputOf,
         dt: float,
         sigma: Array | None,
-        key: Key | None,
+        eta: Array | None,
     ) -> Array: ...
