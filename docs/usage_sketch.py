@@ -80,7 +80,7 @@ subnet1 = Subnetwork(
 
 # Bottom-up connectivity
 w1a = np.ones((n1, n1))  # Connectivity matrix, indexing w[to, from]
-subnet1.add_intra_connections(weights=w1a, source='L23E', target='iL4E')
+subnet1.connect(weights=w1a, source='L23E', target='iL4E')
 
 # Connectivity is often sparse -- for a thresholded connectome, a density of a percent or less.
 # A scipy sparse matrix is accepted wherever a dense weights= is, here and in net.connect below,
@@ -91,7 +91,7 @@ subnet1.add_intra_connections(weights=w1a, source='L23E', target='iL4E')
 # and is then read only where weights has an entry.
 
 # Or if we have multiple sources:
-# subnet1.add_intra_connections(weights=w1a, source=['L23E', 'L4E'], target='iL4E', reduce_ports='mean')
+# subnet1.connect(weights=w1a, source=['L23E', 'L4E'], target='iL4E', reduce_ports='mean')
 # reduce_ports is 'sum' / 'mean' or a sequence of coefficients over the ports in source=;
 # together with source= it is pi_src, and it is required exactly when source= names several
 # ports (pi_src is scalar-valued, so there is no 'none' here -- monitors below do have one).
@@ -99,23 +99,23 @@ subnet1.add_intra_connections(weights=w1a, source='L23E', target='iL4E')
 
 # Top-down connectivity
 w1b = np.ones((n1, n1))
-subnet1.add_intra_connections(weights=w1b, source='L5E', target='iL3E')
+subnet1.connect(weights=w1b, source='L5E', target='iL3E')
 
 # Coupling defaults to coupling.Direct(), i.e. I_i = sum_j w_ij * y_j(t - tau_ij); v1 also ships
 # Difference (a - b), Kuramoto (sin(a - b)) and Sigmoidal. Couplings whose h_pre uses the second
 # argument declare needs_target, and the connection then names the target-side port to combine
 # with:
-# subnet1.add_intra_connections(weights=w1b, source='L5E', target='iL3E',
-#                               coupling=coupling.Difference(), ref_port='L5E')
+# subnet1.connect(weights=w1b, source='L5E', target='iL3E',
+#                 coupling=coupling.Difference(), ref_port='L5E')
 
 # Or with time delays:
 # d1b = np.ones((n1, n1))   # lengths in mm
-# subnet1.add_intra_connections(weights=w1b, source='L5E', target='iL3E', lengths=d1b, velocity=u_prop)
+# subnet1.connect(weights=w1b, source='L5E', target='iL3E', lengths=d1b, velocity=u_prop)
 
 # Delays are simulation parameters, not compiled-in constants, so a velocity sweep costs one
 # compilation. What is fixed at configure time is the history buffer, sized from the delays
 # present then; to sweep towards *longer* delays, declare the bound up front:
-# subnet1.add_intra_connections(..., lengths=d1b, velocity=u_prop, min_velocity=1.0)
+# subnet1.connect(..., lengths=d1b, velocity=u_prop, min_velocity=1.0)
 
 # Post-synaptic transformation is shared for all couplings targeting the same input port.
 subnet1.set_post('iL4E', 'tanh')         # string for standard operations, or a function. Default: Identity
@@ -174,7 +174,7 @@ subnet2 = Subnetwork(model2, name='thalamus', size=n2, parameters={...},
 
 # Internal connections
 w2a = np.ones((n2, n2))
-subnet2.add_intra_connections(weights=w2a, source='e', target='e')
+subnet2.connect(weights=w2a, source='e', target='e')
 
 # State noise. sigma is a diffusion coefficient ([state] * ms^-1/2), so the noise accumulated
 # over a fixed interval of simulated time does not change when dt changes.
@@ -216,9 +216,10 @@ net.connect(source=(subnet2, 'e'), target=(subnet1, 'iL4E'), weights=w12,
 # 'ceil' and 'nearest' are the exception to the paragraph above: their delays are fixed at
 # configure time (that is what makes them checkable for causality), so changing them recompiles.
 #
-# add_intra_connections above is in fact only syntactic sugar for .connect.
+# subnet.connect above is in fact only syntactic sugar for net.connect, which differs only in
+# naming each endpoint as a (subnetwork, port) pair rather than by port alone.
 # Since a subnetwork has one dt, these two are equivalent:
-#     subnet.add_intra_connections(weights=weights, source=src, target=tgt)
+#     subnet.connect(weights=weights, source=src, target=tgt)
 #     net.connect(source=(subnet, src), target=(subnet, tgt), weights=weights)
 
 

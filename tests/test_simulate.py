@@ -43,7 +43,7 @@ def delayed_wc_network():
     subnet = hwbs.Subnetwork(
         WilsonCowan(), name="wc", size=3, parameters={"P": [0.5, 1.25, 2.0]}, method="heun", dt=0.1
     )
-    subnet.add_intra_connections(weights=W, source="e", target="e", delays=3.7 * W)
+    subnet.connect(weights=W, source="e", target="e", delays=3.7 * W)
     subnet.set_post("e", "tanh")
     subnet.set_monitors(
         monitors.Raw(["e", "i"]), monitors.TemporalAverage("e", dt=1.0, window=2.5, align="center")

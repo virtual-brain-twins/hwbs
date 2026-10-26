@@ -28,9 +28,7 @@ def delayed(bridge: str = "linear", weights: ArrayLike = W, dt: float = 0.1, **c
         Linear([[-0.2]]), name="n", size=2, parameters={"gamma": 0.0}, method="heun", dt=dt
     )
     connection = {"lengths": L, "velocity": 2.0, "min_velocity": 1.0} | connection
-    conn = subnet.add_intra_connections(
-        weights=weights, source="x", target="x", bridge=bridge, **connection
-    )
+    conn = subnet.connect(weights=weights, source="x", target="x", bridge=bridge, **connection)
     subnet.set_monitors(monitors.Raw("x"))
     return hwbs.Network([subnet]), conn
 
@@ -44,7 +42,7 @@ def noisy_wc(sigma: ArrayLike = 0.1, P: ArrayLike = 1.0):
         method="heun_stochastic",
         dt=0.1,
     )
-    subnet.add_intra_connections(weights=np.full((3, 3), 0.3), source="e", target="e")
+    subnet.connect(weights=np.full((3, 3), 0.3), source="e", target="e")
     subnet.set_state_noise("e", sigma=sigma)
     subnet.set_monitors(monitors.Raw(["e", "i"]))
     return hwbs.Network([subnet])

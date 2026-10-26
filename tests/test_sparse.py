@@ -64,7 +64,7 @@ def network(
     for s in (src, tgt):
         s.set_monitors(monitors.Raw(["a", "b"]))
     if intra is not None:
-        src.add_intra_connections(
+        src.connect(
             weights=intra,
             source="a",
             target="b",

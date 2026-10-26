@@ -79,8 +79,8 @@ class Network:
 
         `source` is `(subnetwork, port)` or `(subnetwork, [ports])`, the latter with
         `reduce_ports`; `target` is `(subnetwork, port)`. Both subnetworks must be part of this
-        network, and may be the same one: `Subnetwork.add_intra_connections` is this call with
-        `source is target`. The remaining arguments are those of `add_intra_connections`.
+        network, and may be the same one: `Subnetwork.connect` is this call with
+        `source is target`. The remaining arguments are those of `Subnetwork.connect`.
 
         Returns the connection, the handle `simulate(parameters=...)` addresses it by.
         """
@@ -110,7 +110,14 @@ class Network:
 
     def _endpoint(self, end: object, what: str, where: str) -> Subnetwork:
         if not (isinstance(end, tuple) and len(end) == 2 and isinstance(end[0], Subnetwork)):
-            raise TypeError(f"{where}: {what}= must be a pair (subnetwork, port), got {end!r}")
+            hint = ""
+            if isinstance(end, str) or (
+                isinstance(end, Sequence) and all(isinstance(e, str) for e in end)
+            ):
+                hint = "; for a connection within one subnetwork, use Subnetwork.connect"
+            raise TypeError(
+                f"{where}: {what}= must be a pair (subnetwork, port), got {end!r}{hint}"
+            )
         subnet = end[0]
         if not any(subnet is s for s in self._subnets):
             raise ConfigurationError(

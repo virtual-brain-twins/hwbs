@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 class Connection:
     """W^c, D^c, pi^c_src, pi^c_tgt, h^c_pre and the bridge of one coupling.
 
-    Built by `Subnetwork.add_intra_connections()`, which is the user-facing spelling; the
+    Built by `Subnetwork.connect()`, which is the user-facing spelling; the
     arguments here are its full parameter set. Delays are given either as `delays=` (ms) or as
     `lengths=` (mm) with a `velocity=` (mm/ms). `max_delay=` (or, with lengths, `min_velocity=`)
     bounds them, and so sizes the history; it defaults to the largest delay given.

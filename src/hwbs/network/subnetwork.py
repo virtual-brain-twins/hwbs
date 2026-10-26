@@ -170,7 +170,7 @@ class Subnetwork:
         self._monitors = tuple(monitors)
         self._revision += 1
 
-    def add_intra_connections(
+    def connect(
         self,
         *,
         weights: ArrayLike,
@@ -199,6 +199,15 @@ class Subnetwork:
         Returns the connection, the handle `simulate(parameters=...)` addresses it by.
         """
         label = f"intra-connection {len(self._connections)} of subnetwork '{self._name}'"
+        # The likely slip is Network.connect's (subnetwork, port) spelling, which would
+        # otherwise surface as an unknown port.
+        for what, end in (("source", source), ("target", target)):
+            if isinstance(end, tuple) and any(isinstance(e, Subnetwork) for e in end):
+                raise TypeError(
+                    f"{label}: {what}= names a subnetwork; Subnetwork.connect connects "
+                    f"'{self._name}' to itself and takes port names only. For a connection "
+                    "between subnetworks, use Network.connect"
+                )
         connection = Connection(
             source=(self, source),
             target=(self, target),

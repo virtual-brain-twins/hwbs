@@ -36,7 +36,7 @@ def scalar_network(
         dt=dt,
     )
     if connection:
-        subnet.add_intra_connections(source="x", target="x", **connection)
+        subnet.connect(source="x", target="x", **connection)
     subnet.set_monitors(monitors.Raw("x"))
     return subnet, hwbs.Network([subnet])
 
@@ -206,7 +206,7 @@ class TestPortsAndCouplings:
     def test_post_is_applied_to_the_summed_input(self, rtol):
         """Two connections into one port are summed, then h_post is applied once."""
         subnet, net = scalar_network(3, 0.1, gamma=-0.5, weights=self.W, delays=0.3 * self.W)
-        subnet.add_intra_connections(weights=-self.W.T, source="x", target="x")
+        subnet.connect(weights=-self.W.T, source="x", target="x")
         subnet.set_post("x", "tanh")
         x = trajectory(net, self.x0, 3.0)
 
@@ -286,9 +286,7 @@ class TestPortsAndCouplings:
             method="euler",
             dt=0.1,
         )
-        subnet.add_intra_connections(
-            weights=self.W, source=["v", "w"], target="w", reduce_ports=[2.0, -1.0]
-        )
+        subnet.connect(weights=self.W, source=["v", "w"], target="w", reduce_ports=[2.0, -1.0])
         subnet.set_monitors(monitors.Raw(["v", "w"]))
         init = np.stack([self.x0, -self.x0], axis=1)
         res = hwbs.Network([subnet]).simulate(init={"net": init}, T=2.0)

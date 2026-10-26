@@ -101,8 +101,8 @@ plotting, multi-device sharding.
   not a `Params`: a dict in user units and under the spec's own names, everything unnamed
   keeping its configured value. A subnetwork is keyed by name, with any of `'parameters'`
   (`$\theta$` by name), `'state_noise'` and `'input_noise'` (amplitudes by the name given to
-  `set_state_noise` / `set_input_noise`); a connection is keyed by the handle `connect()` and
-  `add_intra_connections()` return, with any of `'weights'`, `'delays'` (ms), `'lengths'` and
+  `set_state_noise` / `set_input_noise`); a connection is keyed by the handle `Network.connect()` and
+  `Subnetwork.connect()` return, with any of `'weights'`, `'delays'` (ms), `'lengths'` and
   `'velocity'` — for a sparse connection, its per-edge quantities edge by edge (§4.8).
   `network/parameters.py` converts them with `jnp` on the leaves, so a leaf may be
   traced — `vmap`, `grad` and `jit` reach the parameters through `simulate` itself — and checks
@@ -119,7 +119,7 @@ plotting, multi-device sharding.
   with `T` and `warmup` it also fixes the two scan lengths and allocates the monitor outputs.
   The completed plan is cached on `(T, warmup)`, so a loop over parameter values at one run
   length compiles once, and re-running at a new `T` recompiles rather than failing.
-- Connections declared via `Subnetwork.add_intra_connections` are accumulated on the
+- Connections declared via `Subnetwork.connect` are accumulated on the
   subnetwork and harvested when the `Network` is built — a subnetwork is fully specifiable
   before any network exists. A subnetwork belongs to exactly one network.
 - Validation is eager wherever a single object suffices (port names at `connect` and
@@ -327,7 +327,7 @@ Connection(
 )
 ```
 
-A `Connection` is built by `Network.connect()` or `Subnetwork.add_intra_connections()`, which
+A `Connection` is built by `Network.connect()` or `Subnetwork.connect()`, which
 are the user-facing spellings; the signature above is its full parameter set.
 
 `$\pi^c_{src}$` and `$\pi^c_{tgt}$` are stored as **coefficient vectors over output ports** —

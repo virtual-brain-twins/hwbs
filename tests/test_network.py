@@ -48,10 +48,8 @@ class TestSplitEqualsMerged:
             return None if D is None else D[rows, cols]
 
         def intra(s, rows):
-            s.add_intra_connections(
-                source="e", target="e", weights=W_e[rows, rows], delays=delay(rows, rows)
-            )
-            s.add_intra_connections(
+            s.connect(source="e", target="e", weights=W_e[rows, rows], delays=delay(rows, rows))
+            s.connect(
                 source=["e", "i"],
                 target="i",
                 reduce_ports=pi,
@@ -123,7 +121,7 @@ class TestCouplingCostsTheOrder:
                 method=method,
                 dt=dt,
             )
-            s.add_intra_connections(weights=self.W[nodes, nodes], source="x", target="x")
+            s.connect(weights=self.W[nodes, nodes], source="x", target="x")
             s.set_monitors(monitors.Raw("x"))
             subnets.append(s)
         net = hwbs.Network(subnets)
@@ -159,7 +157,7 @@ def three_subnetworks(order, key_noise=True):
     cortex = _wc("cortex", 3, "heun_stochastic", parameters={"P": [0.5, 1.25, 2.0]})
     thalamus = _wc("thalamus", 2, "euler_maruyama")
     striatum = _wc("striatum", 2, "rk4")
-    cortex.add_intra_connections(
+    cortex.connect(
         weights=0.3 * np.ones((3, 3)), source="e", target="e", delays=np.full((3, 3), 0.5)
     )
     if key_noise:
@@ -258,7 +256,7 @@ class TestContinuation:
 
 
 class TestConnect:
-    def test_is_add_intra_connections_when_source_is_target(self):
+    def test_subnetwork_connect_is_this_call_with_source_as_target(self):
         W = np.array([[0.0, 1.0, 0.5], [0.2, 0.0, 1.0], [1.0, 0.3, 0.0]])
 
         def run(through_network):
@@ -269,7 +267,7 @@ class TestConnect:
             if through_network:
                 net.connect(source=(s, "e"), target=(s, "e"), **spec)
             else:
-                s.add_intra_connections(source="e", target="e", **spec)
+                s.connect(source="e", target="e", **spec)
             return _data(net.simulate(init={"wc": {"e": 0.1, "i": 0.0}}, T=5.0), "wc")[0]
 
         np.testing.assert_array_equal(run(True), run(False))
@@ -367,6 +365,16 @@ class TestConnect:
             net.connect(source=a, target=(b, "e"), weights=np.ones((2, 2)))  # type: ignore[arg-type]
         with pytest.raises(TypeError, match=r"target= must be a pair"):
             net.connect(source=(a, "e"), target=("b", "e"), weights=np.ones((2, 2)))  # type: ignore[arg-type]
+        with pytest.raises(TypeError, match=r"within one subnetwork, use Subnetwork\.connect"):
+            net.connect(source="e", target=(b, "e"), weights=np.ones((2, 2)))  # type: ignore[arg-type]
+
+    def test_subnetwork_endpoints_are_ports(self):
+        a, b = _wc("a", 2), _wc("b", 2)
+        with pytest.raises(TypeError, match=r"source= names a subnetwork.*use Network\.connect"):
+            a.connect(source=(b, "e"), target="e", weights=np.ones((2, 2)))  # type: ignore[arg-type]
+        with pytest.raises(TypeError, match=r"target= names a subnetwork"):
+            a.connect(source="e", target=(a, "e"), weights=np.ones((2, 2)))  # type: ignore[arg-type]
+        assert a.connections == ()
 
     def test_rates_must_be_commensurate(self):
         slow = hwbs.Subnetwork(WilsonCowan(), name="slow", size=1, method="heun", dt=0.25)

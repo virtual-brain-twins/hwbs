@@ -128,10 +128,8 @@ def _linear(size=3, **kwargs):
 class TestConnectionSpec:
     def test_recorded_on_the_subnetwork(self):
         subnet = _linear()
-        subnet.add_intra_connections(weights=np.eye(3), source="v", target="w")
-        subnet.add_intra_connections(
-            weights=np.eye(3), source=["v", "w"], target="v", reduce_ports="mean"
-        )
+        subnet.connect(weights=np.eye(3), source="v", target="w")
+        subnet.connect(weights=np.eye(3), source=["v", "w"], target="v", reduce_ports="mean")
         first, second = subnet.connections
         assert first.selection == PortSelection((0,), (1.0,))
         assert second.selection == PortSelection((0, 1), (0.5, 0.5))
@@ -186,18 +184,16 @@ class TestConnectionSpec:
         kwargs = {"weights": np.eye(3), "source": "v", "target": "w"} | kwargs
         subnet = _linear()
         with pytest.raises(error, match=match):
-            subnet.add_intra_connections(**kwargs)
+            subnet.connect(**kwargs)
         assert subnet.connections == ()
 
     def test_max_delay_defaults_to_the_longest(self):
         subnet = _linear()
-        subnet.add_intra_connections(
-            weights=np.eye(3), source="v", target="w", delays=2 * np.eye(3)
-        )
-        subnet.add_intra_connections(
+        subnet.connect(weights=np.eye(3), source="v", target="w", delays=2 * np.eye(3))
+        subnet.connect(
             weights=np.eye(3), source="v", target="w", lengths=6 * np.eye(3), velocity=2.0
         )
-        subnet.add_intra_connections(
+        subnet.connect(
             weights=np.eye(3),
             source="v",
             target="w",
@@ -210,7 +206,7 @@ class TestConnectionSpec:
     def test_bumps_the_revision(self):
         subnet = _linear()
         before = subnet._revision
-        subnet.add_intra_connections(weights=np.eye(3), source="v", target="w")
+        subnet.connect(weights=np.eye(3), source="v", target="w")
         subnet.set_post("w", "tanh")
         assert subnet._revision == before + 2
 

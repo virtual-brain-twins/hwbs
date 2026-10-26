@@ -166,7 +166,7 @@ class TestBridges:
 
         def run(bridge):
             subnet = hwbs.Subnetwork(WilsonCowan(), name="wc", size=3, method="heun", dt=0.1)
-            subnet.add_intra_connections(
+            subnet.connect(
                 weights=np.full((3, 3), 0.4),
                 source="e",
                 target="e",
@@ -377,7 +377,7 @@ def three_rates(order):
         WilsonCowan(), name="thalamus", size=2, method="euler_maruyama", dt=0.2
     )
     striatum = hwbs.Subnetwork(WilsonCowan(), name="striatum", size=2, method="rk4", dt=0.3)
-    cortex.add_intra_connections(
+    cortex.connect(
         weights=0.3 * np.ones((3, 3)), source="e", target="e", delays=np.full((3, 3), 0.5)
     )
     cortex.set_state_noise("e", sigma=0.02)

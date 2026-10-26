@@ -330,9 +330,9 @@ def usage_sketch_network(model, n1=10, n2=2):
     subnet1 = hwbs.Subnetwork(
         model, name="cortex", size=n1, parameters={"excitability": np.zeros(n1), "gain": 1.0}
     )
-    subnet1.add_intra_connections(weights=np.ones((n1, n1)) / n1, source="L23E", target="iL4E")
+    subnet1.connect(weights=np.ones((n1, n1)) / n1, source="L23E", target="iL4E")
     lengths = 10.0 + 50.0 * np.abs(np.subtract.outer(np.arange(n1), np.arange(n1)))
-    subnet1.add_intra_connections(
+    subnet1.connect(
         weights=np.ones((n1, n1)) / n1,
         source="L5E",
         target="iL3E",
@@ -356,7 +356,7 @@ def usage_sketch_network(model, n1=10, n2=2):
     subnet2 = hwbs.Subnetwork(
         WilsonCowan(), name="thalamus", size=n2, method="heun_stochastic", dt=0.5
     )
-    subnet2.add_intra_connections(weights=np.full((n2, n2), 0.05), source="e", target="e")
+    subnet2.connect(weights=np.full((n2, n2), 0.05), source="e", target="e")
     subnet2.set_state_noise("e", sigma=0.1)
     subnet2.set_monitors(monitors.TemporalAverage("e", dt=100.0))
     net = hwbs.Network([subnet1, subnet2])
@@ -399,7 +399,7 @@ class TestNetwork:
         different latent states, driven by the same noise, end up in the same one."""
         model = make_rssm(rng)
         subnet = hwbs.Subnetwork(model, name="cortex", size=4)
-        subnet.add_intra_connections(weights=np.full((4, 4), 0.2), source="L23E", target="iL4E")
+        subnet.connect(weights=np.full((4, 4), 0.2), source="L23E", target="iL4E")
         subnet.set_input_noise("iL4E", sigma=0.1)
         subnet.set_monitors(monitors.Raw(list(OUTPUTS)))
         net = hwbs.Network([subnet])

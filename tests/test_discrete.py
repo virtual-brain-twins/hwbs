@@ -86,7 +86,7 @@ class TestDynamics:
         D = np.array([[0.0, 1.5, 1.0], [3.0, 0.0, 0.0], [1.0, 2.0, 2.0]])
         x0 = np.array([1.0, -0.5, 0.25])
         subnet = _discrete(a=a)
-        subnet.add_intra_connections(weights=W, source="x", target="u", delays=D)
+        subnet.connect(weights=W, source="x", target="u", delays=D)
         subnet.set_monitors(monitors.Raw("x"))
         n = 20
         res = hwbs.Network([subnet]).simulate(init={"ar": {"x": x0}}, T=float(n))
@@ -145,7 +145,7 @@ def _ar_variance(dt, sigma=0.0, sigma_in=0.0, c=0.0, post=None):
     if sigma_in:
         subnet.set_input_noise("u", sigma=sigma_in)
     if post:
-        subnet.add_intra_connections(weights=np.zeros((N_NODES, N_NODES)), source="x", target="u")
+        subnet.connect(weights=np.zeros((N_NODES, N_NODES)), source="x", target="u")
         subnet.set_post("u", post)
     # Samples four steps apart, correlated by A^4 = 0.06.
     subnet.set_monitors(monitors.Subsample("x", dt=4 * dt))
@@ -233,7 +233,7 @@ def mixed_network(order=("rnn", "wc")):
         parameters={"a": [0.5, 0.3, -0.2], "c": 0.1},
     )
     W = np.array([[0.0, 0.4, 0.3], [0.2, 0.0, -0.5], [0.6, 0.1, 0.0]])
-    rnn.add_intra_connections(weights=W, source="x", target="u", delays=2.0 * np.abs(W))
+    rnn.connect(weights=W, source="x", target="u", delays=2.0 * np.abs(W))
     rnn.set_post("u", "tanh")
     rnn.set_input_noise("u", sigma=[0.05, 0.0, 0.1])
     rnn.set_state_noise("x", sigma=0.02)

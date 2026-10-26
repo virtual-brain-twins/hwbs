@@ -35,7 +35,7 @@ def noisy_delayed_wc_network():
         method="heun_stochastic",
         dt=0.1,
     )
-    subnet.add_intra_connections(weights=W, source="e", target="e", delays=3.7 * W)
+    subnet.connect(weights=W, source="e", target="e", delays=3.7 * W)
     subnet.set_state_noise("e", sigma=[0.01, 0.02, 0.0])
     subnet.set_monitors(
         monitors.Raw(["e", "i"]), monitors.TemporalAverage("e", dt=1.0, window=2.5, align="center")
@@ -180,7 +180,7 @@ class TestStream:
     def test_stochastic_method_without_noise(self, stochastic, deterministic):
         def run(method):
             subnet = hwbs.Subnetwork(WilsonCowan(), name="wc", size=3, method=method, dt=0.1)
-            subnet.add_intra_connections(weights=np.ones((3, 3)), source="e", target="e")
+            subnet.connect(weights=np.ones((3, 3)), source="e", target="e")
             subnet.set_monitors(monitors.Raw(["e", "i"]))
             res = hwbs.Network([subnet]).simulate(init={"wc": {"e": 0.1, "i": 0.0}}, T=5.0)
             return np.asarray(res["wc"][0].data)
