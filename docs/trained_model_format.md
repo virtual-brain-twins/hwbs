@@ -419,8 +419,8 @@ the format's MLPs number them from 0.
 
 | Format | ndsr source |
 | --- | --- |
-| `dt`, columns | `DataSpec`: `dt`, and the `name` of each entry of `observables`, `inputs`, `parameters`. `min`/`max` still have to be added to `DataSpec` |
-| `input_scaling/*`, `parameter_scaling/*`, `observable_scaling/*` | The `mu` and `sd` of the same `DataSpec` entries |
+| `dt`, columns | `DataSpec`: `dt`, and the `name` of each entry of `observables`, `inputs`, `parameters`, with `min`/`max` for inputs and parameters |
+| `input_scaling/*`, `parameter_scaling/*`, `observable_scaling/*` | The buffers `scale_u.mu/sd`, `scale_theta.mu/sd`, `obs.mu/sd`: the `mu` and `sd` of the `DataSpec` entries, as the model holds and uses them (float32) |
 | `observable_transform` | `DataSpec` observable `type`: `continuous` → `"identity"`, `count` → `"exp"` |
 | — | Reject `n_cond > 0`, and `n_stoch > 0` for `DPDSR` |
 | `deterministic_rnn`, `cell.type` | ndsr's cell `type`: `mlp` (`MLPCell`) → `residual_mlp`, `lpd` (`LinearParamDependentCell`) → `lpv`, `gru` (`nn.GRUCell`) → `gru` |
