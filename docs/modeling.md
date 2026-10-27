@@ -23,7 +23,7 @@ $$
     + \Sigma_i \, \xi_i(t).
 $$
 
-The two noise terms are the same object written in two formalisms. $\Sigma_i \in \mathbb{R}^{d_s \times d_s}$ is the **diffusion coefficient** of node $i$, with units $[\mathrm{state}] \cdot \mathrm{ms}^{-1/2}$; in v1 it is diagonal, so one scalar per state variable specifies it, and like $\theta_i$ it may vary across the nodes of a subnetwork. What differs between the formalisms is the random variable, not $\Sigma$:
+The two noise terms are the same object written in two formalisms. $\Sigma_i \in \mathbb{R}^{d_x \times d_x}$ is the **diffusion coefficient** of node $i$, with units $[\mathrm{state}] \cdot \mathrm{ms}^{-1/2}$; in v1 it is diagonal, so one scalar per state variable specifies it, and like $\theta_i$ it may vary across the nodes of a subnetwork. What differs between the formalisms is the random variable, not $\Sigma$:
 
 - $\eta_{i,k}$ is dimensionless, each of its components being an independent $\mathcal{N}(0, 1)$ drawn afresh for every node and step;
 - $\xi_i(t)$ is standard white noise, $\left< \xi_{i,a}(t) \, \xi_{i,b}(t') \right> = \delta_{ab} \, \delta(t - t')$, with units $\mathrm{ms}^{-1/2}$. The continuous-time equation is the usual informal shorthand for the Itô SDE $dx_i = f(x_i, \theta_i, I_i)\,dt + \Sigma_i \, dB_i$, with $B_i$ the Wiener process.
@@ -36,7 +36,7 @@ For discrete-time models, the function $F$ itself can be probabilistic, allowing
 
 Note that for trained RNN models, the parameters $\theta_i$ are considered to be the (static) inputs of the model, not its weights. If the dependence on the weights is needed to be explicit, we use the notation $F_\psi(x, \theta, \ldots)$ with $\psi$ representing the weights. Usually, however, this subscript is omitted.
 
-**Observables.** The model also defines its observation function $g: \mathbb{R}^{d_s} \times \mathbb{R}^{d_\theta} \to \mathbb{R}^{d_o}$, transforming its state $x$ and static parameters $\theta$ to $d_o$ observations.
+**Observables.** The model also defines its observation function $g: \mathbb{R}^{d_x} \times \mathbb{R}^{d_\theta} \to \mathbb{R}^{d_y}$, transforming its state $x$ and static parameters $\theta$ to $d_y$ observations.
 For ODE/SDE models the observation function is typically identity from the system states.
 Similarly to $F$, if the dependence on the weights is needed to be explicit, we write $g_\phi(x, \theta)$ with $\phi$ representing the weights; usually this subscript is omitted.
 We write
@@ -62,7 +62,7 @@ I_{i,m}(t) =  h^m_{post} \left(
 $$
 Let's set aside for a moment what the ambiguous term $y_j (t - \tau^c_{ij})$ means and describe everything else first.
 
-The set $C_m$ is the set of couplings associated with $m$-th input, $S(c)$ are the source nodes of coupling $c$, and $w^c_{ij}$ are the weights from $j$ to $i$ — within a coupling, $i$ and $j$ index the target and source subnetworks *locally*, so that $w^c_{ij}$ is an entry of the matrix $W^c$ introduced below. The scalar-valued functions $\pi^c_{src}: \mathbb{R}^{d_o^{src}} \to \mathbb{R}$ and $\pi^c_{tgt}: \mathbb{R}^{d_o^{tgt}} \to \mathbb{R}$ apply a linear reduction to the observable vector of the source and of the target model respectively — the selection of a single output port, or a weighted sum over several of them. Being linear, they commute with the resampling described below, so it does not matter whether they are applied before or after it. The target term $\pi^c_{tgt}(y_i(t))$ needs no resampling: it is evaluated at the target's own current time, which is always on its own grid. Function $h^c_{pre}$ is the presynaptic transformation (useful e.g. for Kuramoto sin coupling), $\tau^c_{ij}$ are the time delays from $j$ to $i$, and $h^m_{post}$ is the post-synaptic transformation (often identity).
+The set $C_m$ is the set of couplings associated with $m$-th input, $S(c)$ are the source nodes of coupling $c$, and $w^c_{ij}$ are the weights from $j$ to $i$ — within a coupling, $i$ and $j$ index the target and source subnetworks *locally*, so that $w^c_{ij}$ is an entry of the matrix $W^c$ introduced below. The scalar-valued functions $\pi^c_{src}: \mathbb{R}^{d_y^{src}} \to \mathbb{R}$ and $\pi^c_{tgt}: \mathbb{R}^{d_y^{tgt}} \to \mathbb{R}$ apply a linear reduction to the observable vector of the source and of the target model respectively — the selection of a single output port, or a weighted sum over several of them. Being linear, they commute with the resampling described below, so it does not matter whether they are applied before or after it. The target term $\pi^c_{tgt}(y_i(t))$ needs no resampling: it is evaluated at the target's own current time, which is always on its own grid. Function $h^c_{pre}$ is the presynaptic transformation (useful e.g. for Kuramoto sin coupling), $\tau^c_{ij}$ are the time delays from $j$ to $i$, and $h^m_{post}$ is the post-synaptic transformation (often identity).
 
 Many often used forms of coupling do not use the target variable and contain no presynaptic transformation apart from variable selection, $h^c_{pre}(a, b) = a$. Then the input simplifies to
 $$
@@ -173,12 +173,12 @@ Units follow the conventions of the simulator: time in milliseconds, lengths in 
 | $m$ | input port index | selects one element of the input vector | — | integer |
 | $c$ | coupling label | identifies a single coupling | — | label |
 | $n_{src}$, $n_{tgt}$ | subnetwork sizes | number of nodes in the source / target subnetwork of a coupling | — | integer |
-| $d_s$ | state dimension | number of state variables of a model | — | integer |
+| $d_x$ | state dimension | number of state variables of a model | — | integer |
 | $d_\theta$ | parameter dimension | number of static per-node parameters | — | integer |
 | $d_I$ | input dimension | number of input ports of a model | — | integer |
-| $d_o$ | observable dimension | number of output ports of a model; written $d_o^{src}$ / $d_o^{tgt}$ when the two models of a coupling must be distinguished | — | integer |
+| $d_y$ | observable dimension | number of output ports of a model; written $d_y^{src}$ / $d_y^{tgt}$ when the two models of a coupling must be distinguished | — | integer |
 
-$d_s$, $d_\theta$, $d_I$ and $d_o$ are properties of a model, hence constant within a subnetwork but not across them. An unqualified $k$ always refers to the grid of the equation being written; the $src$ subscript marks the source grid of a coupling, as for $\Delta$.
+$d_x$, $d_\theta$, $d_I$ and $d_y$ are properties of a model, hence constant within a subnetwork but not across them. An unqualified $k$ always refers to the grid of the equation being written; the $src$ subscript marks the source grid of a coupling, as for $\Delta$.
 
 ### Time
 
@@ -200,23 +200,23 @@ $\tau^c_{ij}$ is commonly given indirectly, as a matrix of tract lengths divided
 
 | Symbol | Name | Description | Units | Dimensionality |
 | --- | --- | --- | --- | --- |
-| $x_i$ | state | internal state of node $i$; written $x_i(t)$ or $x_{i,k}$ | model-dep. | $\mathbb{R}^{d_s}$ |
+| $x_i$ | state | internal state of node $i$; written $x_i(t)$ or $x_{i,k}$ | model-dep. | $\mathbb{R}^{d_x}$ |
 | $\theta_i$ | parameters | static per-node parameters; for trained models these are the static *inputs*, not the weights | model-dep. | $\mathbb{R}^{d_\theta}$ |
-| $F$ | step function | discrete-time update; may itself be probabilistic | model-dep. (state) | $\mathbb{R}^{d_s} \times \mathbb{R}^{d_\theta} \times \mathbb{R}^{d_I} \to \mathbb{R}^{d_s}$ |
-| $f$ | dfun | continuous-time derivative | model-dep. (state)·ms⁻¹ | $\mathbb{R}^{d_s} \times \mathbb{R}^{d_\theta} \times \mathbb{R}^{d_I} \to \mathbb{R}^{d_s}$ |
+| $F$ | step function | discrete-time update; may itself be probabilistic | model-dep. (state) | $\mathbb{R}^{d_x} \times \mathbb{R}^{d_\theta} \times \mathbb{R}^{d_I} \to \mathbb{R}^{d_x}$ |
+| $f$ | dfun | continuous-time derivative | model-dep. (state)·ms⁻¹ | $\mathbb{R}^{d_x} \times \mathbb{R}^{d_\theta} \times \mathbb{R}^{d_I} \to \mathbb{R}^{d_x}$ |
 | $\psi$ | dynamics weights | trained weights of $F$ or $f$; written $F_\psi$ when explicit, usually omitted | — | model-dep. |
-| $g$ | observation function | maps state and parameters to the observables | model-dep. (observable) | $\mathbb{R}^{d_s} \times \mathbb{R}^{d_\theta} \to \mathbb{R}^{d_o}$ |
+| $g$ | observation function | maps state and parameters to the observables | model-dep. (observable) | $\mathbb{R}^{d_x} \times \mathbb{R}^{d_\theta} \to \mathbb{R}^{d_y}$ |
 | $\phi$ | observation weights | trained weights of $g$; written $g_\phi$ when explicit, usually omitted | — | model-dep. |
-| $y_j$ | observables | $y_j = g(x_j, \theta_j)$; the quantity couplings transmit, monitors record, and history retains | model-dep. | $\mathbb{R}^{d_o}$ |
+| $y_j$ | observables | $y_j = g(x_j, \theta_j)$; the quantity couplings transmit, monitors record, and history retains | model-dep. | $\mathbb{R}^{d_y}$ |
 
 ### Noise
 
 | Symbol | Name | Description | Units | Dimensionality |
 | --- | --- | --- | --- | --- |
-| $\Sigma_i$ | diffusion coefficient | state noise amplitude of node $i$; diagonal in v1, may vary across nodes | model-dep. (state)·ms$^{-1/2}$ | $\mathbb{R}^{d_s \times d_s}$ |
-| $\eta_{i,k}$ | standard normal | components are independent $\mathcal{N}(0, 1)$, iid over node, step and component | dimensionless | $\mathbb{R}^{d_s}$ |
-| $\xi_i(t)$ | white noise | $\left< \xi_{i,a}(t) \, \xi_{i,b}(t') \right> = \delta_{ab} \, \delta(t - t')$ | ms$^{-1/2}$ | $\mathbb{R}^{d_s}$ |
-| $B_i$ | Wiener process | appears only in the Itô shorthand $dx_i = f \, dt + \Sigma_i \, dB_i$ | ms$^{1/2}$ | $\mathbb{R}^{d_s}$ |
+| $\Sigma_i$ | diffusion coefficient | state noise amplitude of node $i$; diagonal in v1, may vary across nodes | model-dep. (state)·ms$^{-1/2}$ | $\mathbb{R}^{d_x \times d_x}$ |
+| $\eta_{i,k}$ | standard normal | components are independent $\mathcal{N}(0, 1)$, iid over node, step and component | dimensionless | $\mathbb{R}^{d_x}$ |
+| $\xi_i(t)$ | white noise | $\left< \xi_{i,a}(t) \, \xi_{i,b}(t') \right> = \delta_{ab} \, \delta(t - t')$ | ms$^{-1/2}$ | $\mathbb{R}^{d_x}$ |
+| $B_i$ | Wiener process | appears only in the Itô shorthand $dx_i = f \, dt + \Sigma_i \, dB_i$ | ms$^{1/2}$ | $\mathbb{R}^{d_x}$ |
 | $\sigma^{in}_{i,m}$ | input noise amplitude | per-step amplitude on input port $m$ of node $i$; may vary across nodes; discrete-time models only | units of port $m$ | scalar, per node and port |
 | $\eta^{in}_{i,k,m}$ | standard normal | $\mathcal{N}(0, 1)$, iid over node, step and port | dimensionless | scalar |
 
@@ -229,8 +229,8 @@ $\tau^c_{ij}$ is commonly given indirectly, as a matrix of tract lengths divided
 | $S(c)$ | source nodes | the nodes of the source subnetwork of coupling $c$ | — | set of indices |
 | $w^c_{ij}$ | weight | connection strength from $j$ to $i$ along coupling $c$ | [port $m$] / [source observable] | scalar |
 | $W^c$ | connectivity matrix | the collected $w^c_{ij}$ of coupling $c$, indexed $[\mathrm{to}, \mathrm{from}]$; its delay counterpart $D^c$ is in the Time table | as $w^c_{ij}$ | $\mathbb{R}^{n_{tgt} \times n_{src}}$ |
-| $\pi^c_{src}$ | source selection | selects from or reduces the *source* model's observable vector; linear | — | $\mathbb{R}^{d_o^{src}} \to \mathbb{R}$ |
-| $\pi^c_{tgt}$ | target selection | the same on the *target* model's observable vector; linear | — | $\mathbb{R}^{d_o^{tgt}} \to \mathbb{R}$ |
+| $\pi^c_{src}$ | source selection | selects from or reduces the *source* model's observable vector; linear | — | $\mathbb{R}^{d_y^{src}} \to \mathbb{R}$ |
+| $\pi^c_{tgt}$ | target selection | the same on the *target* model's observable vector; linear | — | $\mathbb{R}^{d_y^{tgt}} \to \mathbb{R}$ |
 | $h^c_{pre}$ | presynaptic transformation | combines the delayed source value with the target's own value | — | $\mathbb{R} \times \mathbb{R} \to \mathbb{R}$ |
 | $h^m_{post}$ | postsynaptic transformation | applied to the summed input of port $m$; a property of the port, not of a coupling | — | $\mathbb{R} \to \mathbb{R}$ |
 

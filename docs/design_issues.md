@@ -10,6 +10,7 @@ document, so it needs the user's decision first.
 | 1 | [`set_state_noise` reads a name as an input port first](#1-set_state_noise-reads-a-name-as-an-input-port-first) | Deferred |
 | 2 | [No public way to compile a simulation before running it](#2-no-public-way-to-compile-a-simulation-before-running-it) | Deferred |
 | 3 | [Per-step cost on CPU: delayed coupling and noise draws](#3-per-step-cost-on-cpu-delayed-coupling-and-noise-draws) | Noise: done. Coupling: deferred |
+| 4 | [Coloured input noise needs an auxiliary subnetwork](#4-coloured-input-noise-needs-an-auxiliary-subnetwork) | Deferred |
 
 ---
 
@@ -312,3 +313,38 @@ Time per step after the change, best of 5, MPR model, noise on, by noise block s
 
 Example 04's noisy run went from 5.9 s to 3.3 s, now faster than `NbMPRBackend` (4.8 s). Every
 seed gives a different realization than before the change.
+
+---
+
+## 4. Coloured input noise needs an auxiliary subnetwork
+
+**Status:** deferred; the workaround is accepted for now. Raised 2026-10-27, while planning the
+reproduction of wbs's `WholeBrainModel.ipynb` with a trained model
+([trained_model_format.md](trained_model_format.md)).
+
+### What was found
+
+The wbs whole-brain model drives every region's input with Ornstein–Uhlenbeck noise, updated
+per step as `x <- 0.99 x + 2 eta` at the model's 20 ms step. `modeling.md` has white input noise
+only: $\sigma^{in}$ is per step and independent across steps.
+
+### The workaround
+
+The OU process is a model of its own, so it can be a subnetwork: a one-variable `Linear` with
+$A = -1/\tau$, integrated with `euler_maruyama` at the same $\Delta$, with state noise, and
+connected one-to-one (a sparse identity) into the target's input port. With $\tau = 2000$ ms,
+$\Delta = 20$ ms and $\sigma = 2/\sqrt{20}$, the Euler–Maruyama update is exactly the wbs one.
+
+### The problem
+
+The workaround is exact and composes with everything else (delays, `parameters=`, monitors on
+the noise), and the subnetwork framing is conceptually clean. But it is not user friendly:
+coloured input noise, a common need, takes an extra model, subnetwork, connection and noise
+setting, plus knowing that Euler–Maruyama of a linear model is the exact AR(1) update.
+
+### Options
+
+- **A. Keep the workaround,** and document it as the recipe, possibly with a helper that builds
+  the OU subnetwork and its connection.
+- **B. A coloured option on `set_input_noise`,** e.g. a correlation time. This changes
+  `modeling.md` (the input noise model) and `usage_sketch.py`.

@@ -4,7 +4,7 @@ A model is a description: its dynamics, its observation function, and the names 
 variables, ports and parameters. It knows nothing of node counts, integration methods,
 connectivity, noise or monitors -- those belong to the subnetwork.
 
-Every model function is written for a single node: `x` is `(d_s,)`, `u` is `(d_I,)`, and each
+Every model function is written for a single node: `x` is `(d_x,)`, `u` is `(d_I,)`, and each
 entry of `theta` is a scalar. Batching over nodes happens elsewhere.
 
 Models are hashed by identity. A model instance ends up inside the static plan of a jitted

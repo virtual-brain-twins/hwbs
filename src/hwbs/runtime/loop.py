@@ -30,7 +30,7 @@ Outputs = dict[str, tuple[Array, ...]]
 # The keys of each drawing subnetwork's consumers: state noise, input noise, a probabilistic F.
 Streams = dict[str, tuple[Key | None, Key | None, Key | None]]
 # The standard normals drawn ahead, per subnetwork with state or input noise: for each, an array
-# over (firings, n_nodes, d_s) and one over (firings, n_nodes, d_I), None where absent, behind
+# over (firings, n_nodes, d_x) and one over (firings, n_nodes, d_I), None where absent, behind
 # any leading axis over supersteps.
 Draws = dict[str, tuple[Array | None, Array | None]]
 type Carry = tuple[SimState, Outputs | None]

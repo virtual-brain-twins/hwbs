@@ -186,7 +186,7 @@ class Plan:
 @dataclass(frozen=True)
 class SubnetParams:
     theta: dict[str, Array]  # parameter name -> (n_nodes,)
-    # Diagonal of Sigma, [state] * ms^-1/2, (n_nodes, d_s); zero where no noise is set. None
+    # Diagonal of Sigma, [state] * ms^-1/2, (n_nodes, d_x); zero where no noise is set. None
     # without state noise.
     sigma: Array | None
     # sigma_in, per step in the units of each port, (n_nodes, d_I); zero where no noise is set.

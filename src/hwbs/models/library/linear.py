@@ -14,7 +14,7 @@ from hwbs.typing import Array, ArrayLike, Theta
 class Linear(ContinuousModel):
     """dx/dt = (A + gamma I) x + u,  y = x.
 
-    `A` is `(d_s, d_s)` in 1/ms and shared by every node, like trained weights. `gamma` is a
+    `A` is `(d_x, d_x)` in 1/ms and shared by every node, like trained weights. `gamma` is a
     per-node shift of its spectrum, so nodes can relax at different rates while each stays
     solvable by one matrix exponential, `x(t) = expm((A + gamma I) t) x(0)` for `u = 0`.
 

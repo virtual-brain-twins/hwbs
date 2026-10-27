@@ -19,9 +19,9 @@ implemented. Notation follows `modeling.md` throughout.
 5. **Named structure, indexed sequences.** Ports, parameters and subnetworks are addressed by
    name; monitors are an ordered list addressed by index.
 6. **Array layout is `(time, nodes, features)`.** An array carrying a subset of those axes
-   keeps their relative order and drops the rest: a state slice is `(n_nodes, d_s)`, an
-   observable slice `(n_nodes, d_o)`, an input buffer `(n_nodes, d_I)`, a history buffer
-   `(horizon, n_nodes, d_o)`, a monitor output `(n_samples, n_nodes, n_channels)`. Model
+   keeps their relative order and drops the rest: a state slice is `(n_nodes, d_x)`, an
+   observable slice `(n_nodes, d_y)`, an input buffer `(n_nodes, d_I)`, a history buffer
+   `(horizon, n_nodes, d_y)`, a monitor output `(n_samples, n_nodes, n_channels)`. Model
    functions are written for one node and so see the feature axis alone. Connectivity matrices
    sit outside the rule: `$W^c$` and `$D^c$` are `(n_tgt, n_src)` — two node axes, indexed
    `[to, from]`, no feature axis. A sparse connection (§4.8) replaces the source axis with a
@@ -37,8 +37,8 @@ plotting, multi-device sharding.
 | --- | --- |
 | `$f$` / `$F$` | `Model.dfun` / `Model.step` |
 | `$g$` | `Model.observe` |
-| `$x_i$` | subnetwork state, `(n_nodes, d_s)` |
-| `$y_j$` | observables, `(n_nodes, d_o)` |
+| `$x_i$` | subnetwork state, `(n_nodes, d_x)` |
+| `$y_j$` | observables, `(n_nodes, d_y)` |
 | `$\theta_i$` | `Subnetwork(parameters={...})` |
 | `$\psi$`, `$\phi$` | trained weights, held by the `Model` |
 | `$I_{i,m}$` | input buffer, `(n_nodes, d_I)` |
@@ -387,7 +387,7 @@ in the prologue the correction is held constant under differentiation, so snappi
 delay's derivative.
 
 **The history buffer.** Each subnetwork keeps one ring buffer of **observables**,
-`(horizon, n_nodes, d_o)`; states are never buffered, and nothing but the observables is
+`(horizon, n_nodes, d_y)`; states are never buffered, and nothing but the observables is
 stored — not even a write pointer, which the tick counter gives. `S` writes one
 entry every `m_S` ticks: the observable at the endpoint of the step it has just taken.
 
@@ -529,7 +529,7 @@ than silently promoted. Both checks need only the subnetwork, so `set_state_nois
 when it is called; the error names the stochastic counterpart of the method given, where there
 is one (`euler_maruyama` for `euler`, `heun_stochastic` for `heun`).
 
-`$\Sigma$` sits in `Params` as one `(n_nodes, d_s)` array per subnetwork, zero in the columns
+`$\Sigma$` sits in `Params` as one `(n_nodes, d_x)` array per subnetwork, zero in the columns
 no noise was set on, so an amplitude can be swept or differentiated without recompiling;
 whether a subnetwork has noise at all is static, in `Plan`. The `Stepper` takes `sigma` and the
 step's standard normals `$\eta$` alongside `dt`, both `None` without noise, and makes the
@@ -651,15 +651,15 @@ of fixed shape to stack.
 
 ### 4.7 State, initial conditions and results
 
-`SimState` is a pytree: per subnetwork the state `(n_nodes, d_s)`, the observable ring buffer
+`SimState` is a pytree: per subnetwork the state `(n_nodes, d_x)`, the observable ring buffer
 and the buffers of §4.4 and §4.8 derived from it, monitor states and, where §4.5 calls for
 one, a PRNG key; plus the tick counter.
 
 Initial conditions are passed as `init={subnetwork_name: ...}` — by name, as §1.5 asks, not as
-a positional list — each entry an `(n_nodes, d_s)` array, a dict `{state_var: scalar or (n,)}`,
+a positional list — each entry an `(n_nodes, d_x)` array, a dict `{state_var: scalar or (n,)}`,
 or `'zeros'`. `init=` and `state=` are alternatives; exactly one is given. **History is derived
 by default**: the buffer is filled with `observe(init, theta)` repeated over the horizon, i.e.
-the system is taken to have rested at that state. An explicit `(horizon, n_nodes, d_o)` array
+the system is taken to have rested at that state. An explicit `(horizon, n_nodes, d_y)` array
 may be passed instead to reproduce a specific past, as `simulate(init=..., history={name: array})`
 alongside `init=` (a `state=` carries its own). It is in time order, the layout of §1.6: the last
 entry is the sample at `t = 0`, the one before it at `t = -$\Delta$`, so the last entry is normally
@@ -792,9 +792,9 @@ than inferred.
 
 **Reducing the buffer ahead of the gather.** `$\pi^c_{src}$` is linear and commutes with the
 resampling (`modeling.md`, §Bridging), so a source's observables can be reduced to one scalar
-per node *once per source step*, and the gather then moves `$d_o$` times less data. Dense, that
+per node *once per source step*, and the gather then moves `$d_y$` times less data. Dense, that
 is a modest saving beside the index traffic; sparse, the gather is most of the cost, so it
-scales the whole win by `$d_o$`. The reduced signal depends only on the source and
+scales the whole win by `$d_y$`. The reduced signal depends only on the source and
 `$\pi^c_{src}$`, so it is a derived ring buffer per (source subnetwork, distinct
 `$\pi^c_{src}$`) — keyed exactly as §4.4's windowed-mean buffer is keyed by (source, `$T_w$`),
 and composing with it rather than competing: one buffer per (`$\pi^c_{src}$`, `n_w`), the

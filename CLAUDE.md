@@ -6,19 +6,21 @@ JAX-first: one simulation is one traced, `jit`-compiled function.
 
 ## Documents and their authority
 
-Read all three before touching code. They are not peers:
+Read `modeling.md`, `usage_sketch.py` and `design.md` before touching code, and
+`trained_model_format.md` before touching trained models. They are not peers:
 
 | Document | Status |
 | --- | --- |
 | [docs/modeling.md](docs/modeling.md) | **Normative.** The mathematics, the notation, and the modeling choices. |
 | [docs/usage_sketch.py](docs/usage_sketch.py) | **Normative.** The public API, as the user will write it. Not runnable. |
+| [docs/trained_model_format.md](docs/trained_model_format.md) | **Normative.** The file format of trained models, owned by hwbs; producers such as ndsr export to it. |
 | [docs/design.md](docs/design.md) | The technical design: architecture, package layout, algorithms, test plan. |
 
-**Do not deviate from `modeling.md` or `usage_sketch.py`, and do not edit them, without asking
-the user first.** They are the settled output of a long design stage. If the implementation
-seems to require a change to either — a signature that cannot work, a semantics that is
-ambiguous or contradictory — stop and raise it; do not resolve it silently in code, and do not
-quietly implement something adjacent to what the sketch shows. Flagging a real problem is
+**Do not deviate from `modeling.md`, `usage_sketch.py` or `trained_model_format.md`, and do not
+edit them, without asking the user first.** They are the settled output of a long design stage.
+If the implementation seems to require a change to one of them — a signature that cannot work,
+a semantics that is ambiguous or contradictory — stop and raise it; do not resolve it silently
+in code, and do not quietly implement something adjacent to what the sketch shows. Flagging a real problem is
 welcome; deciding it alone is not.
 
 `design.md` is the reference for *how*, and is expected to grow detail during implementation.
@@ -136,3 +138,8 @@ from the history, keyed by (`pi_src`, `n_w`) (M7).
 What is not built is rejected explicitly (`NotImplementedError`) rather than absent silently: a
 traced sparsity pattern (a `vmap` over connectomes).
 All stages of [design.md §7](docs/design.md) are implemented.
+
+**Next: trained models.** [trained_model_format.md](docs/trained_model_format.md) is settled but
+not implemented. `DeterministicRNN` and a rewritten `RSSM` will read it, replacing the provisional
+`models/ann/rssm.py`, and `DiscreteModel.step` will take the step's normals `eps` in place of a
+key, so that a probabilistic `F` is drawn in blocks with the rest of the noise.

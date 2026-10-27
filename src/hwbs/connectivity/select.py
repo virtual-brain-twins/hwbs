@@ -99,7 +99,7 @@ def resolve(
 
 
 def apply(selection: PortSelection, y: Array) -> Array:
-    """`(..., d_o)` observables -> `(..., n_channels)`."""
+    """`(..., d_y)` observables -> `(..., n_channels)`."""
     picked = y[..., jnp.asarray(selection.indices)]
     if selection.coefficients is None:
         return picked
@@ -108,7 +108,7 @@ def apply(selection: PortSelection, y: Array) -> Array:
 
 
 def reduce(selection: PortSelection, y: Array) -> Array:
-    """A scalar-valued pi: `(..., d_o)` observables -> `(...)`.
+    """A scalar-valued pi: `(..., d_y)` observables -> `(...)`.
 
     Term by term, in the order the ports were named, so that a single port is the exact value
     rather than the result of a reduction.

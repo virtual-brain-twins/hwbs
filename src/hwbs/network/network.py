@@ -156,7 +156,7 @@ class Network:
         `final_state` of an earlier result, to continue it) is given.
 
         With `init`, the past of the observables is taken to have rested at the initial state.
-        `history` gives it explicitly instead, by subnetwork name: a `(horizon, n_nodes, d_o)`
+        `history` gives it explicitly instead, by subnetwork name: a `(horizon, n_nodes, d_y)`
         array in time order, its last entry at t = 0 and the one before at t = -dt. The horizon
         follows from the largest delay reading the subnetwork; a wrong shape is reported with
         the expected one.

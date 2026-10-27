@@ -81,8 +81,8 @@ class TestHistory:
         assert float(buffer.sum()) == 1.0
 
     def test_gather_against_numpy(self, rng):
-        horizon, n_src, n_tgt, d_o = 7, 4, 3, 2
-        observables = rng.normal(size=(horizon, n_src, d_o))
+        horizon, n_src, n_tgt, d_y = 7, 4, 3, 2
+        observables = rng.normal(size=(horizon, n_src, d_y))
         offsets = rng.integers(0, horizon - 1, size=(n_tgt, n_src))
         newest = 23
         selection = PortSelection((1, 0), (2.0, -0.5))

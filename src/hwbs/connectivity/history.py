@@ -1,6 +1,6 @@
 """Observable ring buffers, addressed by absolute sample index (design.md §4.4).
 
-A subnetwork's buffer is `(horizon, n_nodes, d_o)`. The observable of its sample `s` -- the one
+A subnetwork's buffer is `(horizon, n_nodes, d_y)`. The observable of its sample `s` -- the one
 for tick `s * m` -- sits in slot `s mod horizon`, so the position of every entry follows from the
 tick counter and nothing but the observables themselves is stored. The buffers connections read
 are derived from it, `(horizon, n_nodes)`, and addressed the same way.
@@ -27,7 +27,7 @@ def write(buffer: Array, sample: Array, y: Array) -> Array:
 def window_mean(buffer: Array, sample: Array, window: int) -> Array:
     """The mean of samples `sample - window + 1 .. sample`, the half-open window `mean` reads
     as sample `sample` (modeling.md, §Bridging). `sample` may carry leading axes, which the
-    result keeps: `(..., n_nodes, d_o)`."""
+    result keeps: `(..., n_nodes, d_y)`."""
     samples = sample[..., None] - window + 1 + jnp.arange(window)
     return jnp.mean(buffer[samples % buffer.shape[0]], axis=-3)
 
@@ -35,7 +35,7 @@ def window_mean(buffer: Array, sample: Array, window: int) -> Array:
 def derive(buffer: Array, sample: Array, window: int, selection: PortSelection) -> Array:
     """Sample `sample` of a derived buffer: pi_src of the history's mean over `window` samples
     ending at `sample`, `(..., n_nodes)`. Reducing once per source step, ahead of every read,
-    is what lets the gather move one value per node rather than `d_o` (design.md §4.8); pi is
+    is what lets the gather move one value per node rather than `d_y` (design.md §4.8); pi is
     linear, so it commutes with the mean and with any bridge."""
     y = buffer[sample % buffer.shape[0]] if window == 1 else window_mean(buffer, sample, window)
     return select.reduce(selection, y)

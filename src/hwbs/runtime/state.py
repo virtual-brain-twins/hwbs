@@ -18,7 +18,7 @@ from hwbs.typing import Array, ArrayLike, Key
 if TYPE_CHECKING:
     from hwbs.network.plan import NetworkPlan, Params, SubnetPlan
 
-# An initial condition for one subnetwork: an (n_nodes, d_s) array, a dict
+# An initial condition for one subnetwork: an (n_nodes, d_x) array, a dict
 # {state_var: scalar or (n_nodes,)}, or 'zeros'.
 type InitSpec = ArrayLike | Mapping[str, ArrayLike] | Literal["zeros"]
 
@@ -26,10 +26,10 @@ type InitSpec = ArrayLike | Mapping[str, ArrayLike] | Literal["zeros"]
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True)
 class SubnetState:
-    x: Array  # (n_nodes, d_s)
+    x: Array  # (n_nodes, d_x)
     # Observables of the last `horizon` samples, sample s in slot s mod horizon; None when no
     # connection reads this subnetwork.
-    history: Array | None  # (horizon, n_nodes, d_o)
+    history: Array | None  # (horizon, n_nodes, d_y)
     # The buffers connections read, derived from the history, one per SubnetPlan.derived and
     # addressed the same way, sample s in slot s mod its own horizon.
     derived: tuple[Array, ...]  # (horizon, n_nodes)
@@ -142,7 +142,7 @@ def _check_history_names(
 
 
 def explicit_history(sp: "SubnetPlan", past: ArrayLike) -> Array:
-    """A user-given past, `(horizon, n_nodes, d_o)` in time order, as the ring buffer at t = 0.
+    """A user-given past, `(horizon, n_nodes, d_y)` in time order, as the ring buffer at t = 0.
 
     Entry `-1` is the sample at t = 0, entry `-1 - k` the one at `t = -k Delta`; it is what a
     read at that time sees, so the last entry is normally the initial observable. The buffer
