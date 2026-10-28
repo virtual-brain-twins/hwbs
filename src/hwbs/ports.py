@@ -56,4 +56,6 @@ def inputs(columns: Sequence[Array | None], posts: Sequence[PostFn | None], like
             ported.append(zeros)
         else:
             ported.append(column if post is None else post(column))
+    if not ported:  # a model without input ports
+        return jnp.zeros((*like.shape[:1], 0), dtype=like.dtype)
     return jnp.stack(ported, axis=-1)

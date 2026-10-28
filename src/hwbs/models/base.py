@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
 from hwbs.errors import ConfigurationError
-from hwbs.typing import Array, Key, Theta, Time
+from hwbs.typing import Array, Theta, Time
 
 
 @dataclass(frozen=True)
@@ -72,11 +72,13 @@ class DiscreteModel(Protocol):
     param_spec: Mapping[str, ParamSpec]
     additive_ports: Mapping[str, str]
     dt: Time  # intrinsic, read-only, ms
-    # Whether F draws. A model that does is given a key per node and step; one that does not is
-    # given None, so a deterministic network carries no PRNG machinery at all (design.md §4.5).
+    # Whether F draws. A model that does is given the step's `n_eps` standard normals per node,
+    # drawn by the loop with the rest of the noise; one that does not is given None, so a
+    # deterministic network carries no PRNG machinery at all (design.md §4.5).
     stochastic: bool = False
+    n_eps: int = 0
 
-    def step(self, x: Array, theta: Theta, u: Array, key: Key | None) -> Array: ...
+    def step(self, x: Array, theta: Theta, u: Array, eps: Array | None) -> Array: ...
 
     def observe(self, x: Array, theta: Theta) -> Array: ...
 
@@ -107,6 +109,17 @@ def validate_model(model: ContinuousModel | DiscreteModel) -> None:
         duplicates = sorted({n for n in names if names.count(n) > 1})
         if duplicates:
             raise ConfigurationError(f"model {label} repeats {attr} {duplicates}")
+
+    if isinstance(model, DiscreteModel):
+        n_eps = model.n_eps
+        if isinstance(n_eps, bool) or not isinstance(n_eps, int) or n_eps < 0:
+            raise ConfigurationError(
+                f"model {label}: n_eps must be a non-negative integer, got {n_eps!r}"
+            )
+        if model.stochastic and n_eps == 0:
+            raise ConfigurationError(
+                f"model {label} is stochastic but takes no normals per step (n_eps = 0)"
+            )
 
     for name, spec in model.param_spec.items():
         if not isinstance(spec, ParamSpec):

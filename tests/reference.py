@@ -1,6 +1,5 @@
 """Analytic references. Infrastructure for the tests, not tests themselves."""
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 import scipy.integrate
@@ -61,7 +60,8 @@ class LinearMap(hwbs.DiscreteModel):
     """x_{k+1} = a x_k + u_k + c eta_k, y = x: the discrete-time analytic reference.
 
     `a` and `c` are per-node parameters; `c eta` is the model's own draw, made only when it is
-    built `stochastic`, and is how a probabilistic F is tested. Its stationary variance is
+    built `stochastic` -- `eta` is then the one normal `eps` the loop hands F per step -- and is
+    how a probabilistic F is tested. Its stationary variance is
     `c^2 / (1 - a^2)`, and each noise source adds its own per-step variance to the numerator.
     The input enters through a non-additive port, so the state variable is named directly.
     """
@@ -74,13 +74,14 @@ class LinearMap(hwbs.DiscreteModel):
     def __init__(self, dt=1.0, stochastic=False):
         self.dt = dt
         self.stochastic = stochastic
+        self.n_eps = 1 if stochastic else 0
         self.param_spec = {"a": ParamSpec(default=0.5), "c": ParamSpec(default=0.0)}
 
-    def step(self, x, theta, u, key):
+    def step(self, x, theta, u, eps):
         x_next = theta["a"] * x + u
-        if key is None:
+        if eps is None:
             return x_next
-        return x_next + theta["c"] * jax.random.normal(key, x.shape, x.dtype)
+        return x_next + theta["c"] * eps
 
     def observe(self, x, theta):
         return jnp.asarray(x)

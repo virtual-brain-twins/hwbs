@@ -58,9 +58,23 @@ class TestSpec:
         subnet.set_state_noise("x", sigma=0.1)
         assert set(subnet.state_noise) == {"x"}
 
+    @pytest.mark.parametrize(
+        ("stochastic", "n_eps", "match"),
+        [
+            (True, 0, r"LinearMap is stochastic but takes no normals per step \(n_eps = 0\)"),
+            (True, -1, "LinearMap: n_eps must be a non-negative integer, got -1"),
+            (False, 1.0, "LinearMap: n_eps must be a non-negative integer, got 1.0"),
+        ],
+    )
+    def test_n_eps_is_checked(self, stochastic, n_eps, match):
+        model = LinearMap(stochastic=stochastic)
+        model.n_eps = n_eps
+        with pytest.raises(ConfigurationError, match=match):
+            hwbs.Subnetwork(model, name="ar", size=2)
+
     def test_step_shape_is_checked(self):
         class Wrong(LinearMap):
-            def step(self, x, theta, u, key):
+            def step(self, x, theta, u, eps):
                 return x[:0]
 
         subnet = hwbs.Subnetwork(Wrong(), name="w", size=2)
@@ -185,7 +199,7 @@ class TestNoise:
     def test_key_derivation(self, rtol):
         """The first step, drawn by hand: the subnetwork key splits into one key per consumer
         present, in the order state, input, model; step j draws with that key and j folded in,
-        low 32-bit word then high; the model's step key splits once more over the nodes."""
+        low 32-bit word then high, the model's normals as `(n_nodes, n_eps)` like the others."""
         n, dt, sigma, sigma_in, c = 3, 2.0, 0.2, 0.3, 0.25
         subnet = _discrete(size=n, dt=dt, stochastic=True, a=A, c=c)
         subnet.set_state_noise("x", sigma=sigma)
@@ -199,9 +213,7 @@ class TestNoise:
         first = lambda k: jax.random.fold_in(jax.random.fold_in(k, 0), 0)  # noqa: E731
         eta_state = jax.random.normal(first(k_state), (n, 1), dtype)
         eta_input = jax.random.normal(first(k_input), (n, 1), dtype)
-        eta_model = np.stack(
-            [jax.random.normal(k, (1,), dtype) for k in jax.random.split(first(k_model), n)]
-        )
+        eta_model = jax.random.normal(first(k_model), (n, 1), dtype)
         expected = A + sigma_in * eta_input + c * eta_model + math.sqrt(dt) * sigma * eta_state
         np.testing.assert_allclose(res["ar"][0].data[0], expected, rtol=rtol)
 
@@ -337,7 +349,7 @@ class TestParameters:
                 super().__init__()
                 self.param_spec = {**self.param_spec, "g": ParamSpec(default=2.0)}
 
-            def step(self, x, theta, u, key):
+            def step(self, x, theta, u, eps):
                 return theta["g"] * x
 
         subnet = hwbs.Subnetwork(Gained(), name="g", size=2, parameters={"g": [2.0, 3.0]})

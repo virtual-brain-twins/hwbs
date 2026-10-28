@@ -41,6 +41,7 @@ plotting, multi-device sharding.
 | `$y_j$` | observables, `(n_nodes, d_y)` |
 | `$\theta_i$` | `Subnetwork(parameters={...})` |
 | `$\psi$`, `$\phi$` | trained weights, held by the `Model` |
+| `$\varepsilon$` (`trained_model_format.md`) | the `eps` of `Model.step`, `Model.n_eps` per node and step |
 | `$I_{i,m}$` | input buffer, `(n_nodes, d_I)` |
 | `$W^c$`, `$D^c$` | `Connection.weights`, `.delays` (or `lengths` + `velocity`) |
 | `$\pi^c_{src}$` | `source=` + `reduce_ports=` |
@@ -159,7 +160,9 @@ src/hwbs/
     base.py          ContinuousModel / DiscreteModel protocols; ParamSpec
     params.py        named per-node parameters -> arrays; broadcasting
     library/         wilson_cowan.py, montbrio.py, linear.py (analytic test reference)
-    ann/             rssm.py loader; trained-weight containers
+    ann/             trained models (trained_model_format.md): layers.py dense layers and MLP;
+                     cells.py the cells; trained.py Column, Scaling and the shared base;
+                     deterministic_rnn.py, rssm.py; format.py reads and validates a file; load()
 
   integrate/
     base.py          Stepper protocol
@@ -234,8 +237,9 @@ class DiscreteModel(Protocol):
     ...                                  # same attributes
     dt: Time                             # intrinsic, read-only, ms
     stochastic: bool = False             # whether F draws
+    n_eps: int = 0                       # the standard normals F takes per step, if it draws
 
-    def step(self, x: Array, theta: Theta, u: Array, key: Key | None) -> Array: ...
+    def step(self, x: Array, theta: Theta, u: Array, eps: Array | None) -> Array: ...
     def observe(self, x: Array, theta: Theta) -> Array: ...
 ```
 
@@ -253,28 +257,43 @@ leading node axis. `additive_ports` is what makes `set_state_noise(port)` checka
 being a mapping rather than a set, it also says *which* diagonal entry of `$\Sigma_i$` the port
 names.
 
-`DiscreteModel.step` takes a key because `$F$` may be probabilistic. A model says whether it
-is with `stochastic`: one that is gets a key of its own per node and step (§4.5), one that is not
-gets `None`, so that a network of deterministic models carries no PRNG machinery at all. A
+`DiscreteModel.step` takes `eps` because `$F$` may be probabilistic. A model says whether it is
+with `stochastic`, and how many standard normals one step of one node takes with `n_eps`; `$F$`
+is then a deterministic function of its arguments and `eps`, which carries all of its randomness
+(`trained_model_format.md` §1). One that draws gets its node's `(n_eps,)` normals per step, drawn
+by the loop in blocks with the rest of the noise (§4.5); one that does not gets `None`, so that a
+network of deterministic models carries no PRNG machinery at all. `validate_model` rejects a
+stochastic model with `n_eps = 0`. Normals rather than a key: a key would have the model draw
+for itself, once per node and step, and so pay the per-step cost that drawing in blocks removes
+for the other noise. A model that needs other than Gaussian draws would bring a key back. A
 discrete subnetwork's stepper is a pass-through (`integrate/discrete.py`): it calls `$F$` and adds
 the state noise `$\sqrt{\Delta}\,\Sigma\,\eta$`, scaling it itself as the continuous schemes do,
 so the `$\sqrt{\Delta}$` sits in one place for both formalisms.
 
-**RSSM (provisional).** `models/ann/rssm.py` ships a Dreamer-style recurrent state-space model,
-run on its prior, as the first trained model; it will be refined once the training code upstream
-settles. The latent state is `$x = [h, z]$`, a GRU state `h` and a Gaussian latent `z`, exposed as
-state variables `h0, …, z0, …` so that `set_state_noise('z0', …)` addresses them, and
-`additive_ports` is empty. One step is
-`$e = \mathrm{embed}([z, u, \theta])$`, `$h' = \mathrm{GRUCell}(h, e)$`,
-`$(\mu, s) = \mathrm{prior}(h')$`, `$z' = \mu + (\mathrm{softplus}(s) + \sigma_{min})\,\eta$`, and
-`$g(x, \theta) = \mathrm{decoder}([h, z, \theta])$`: `$\theta$` enters as a static input, per
-`modeling.md`. Layers are `$W v + b$` with `W` of shape `(out, in)` and the GRU cell is PyTorch's,
-gates stacked `[r, z, n]`, so that weights trained there export by copying. `RSSM.from_file`
-reads a self-describing `.npz` — `dt`, the port names, the names, defaults and training ranges of
-`$\theta$`, the activation, `$\sigma_{min}$`, and the weights under `embed/`, `gru/`, `prior/`,
-`decoder/` — whose full layout is the module docstring; `RSSM.save` writes it. The training range
-becomes the `ParamSpec` range, so a sweep leaving it warns. `from_file(..., sample=False)` runs the
-prior on its mean, which makes the model deterministic.
+**Trained models.** `models/ann/` reads the files of `trained_model_format.md`, which is
+normative for them; this paragraph covers how the code is laid out. Each model type is a class,
+`DeterministicRNN` and `RSSM`, built on `TrainedModel` (`trained.py`). A model is built from its
+**parts**, all public in `hwbs.models.ann`: `Column`s for its interface, `Scaling`s, `MLP`s
+(`layers.py`) and a cell from `cells` (`ResidualMLP`, `LPV`, `GRU`, `LSTM`, one callable of
+`(v, x, [c])` each, shared by both model types). The constructors take the parts by keyword, with
+the scalings and transforms defaulting to the identity, so a model can be built in memory as
+readably as it is described. Checks sit with what they concern: a part checks its own arrays
+(a cell, that its arrays agree on `d_x` and `d_v`), and a constructor checks that its parts fit
+the interface and each other. The base reads the columns into ports and `param_spec` (required
+parameters, the training range as `range`), holds the intrinsic `dt` exactly, and applies the
+scaling inside `step` and `observe`, so that everything the user touches is in physical units.
+Weights are float64 NumPy constants, cast to the state's dtype where they are used.
+
+`from_file` is a second way to the same constructor. `format.py` is host-side NumPy: it opens
+the container, checks the metadata and the arrays' dtypes and values, and hands the arrays over
+in an `Arrays` reader that records what is read. The model type builds its parts from it, each
+named by its prefix in the file so that its errors name arrays by their keys, and calls its
+constructor; an array left unread is then rejected as one the architecture does not define.
+Every check but those of the file itself is thus the same for a model read and a model built. A
+file's provenance and reference rollout are kept as `Model.provenance` and `Model.reference`,
+empty for a built model. `from_file` reads one model type and rejects the other;
+`hwbs.models.ann.load` dispatches on `model`. `RSSM(..., sample=False)` declares itself
+deterministic, so it is given no `eps` and its `$s'$` is the prior mean.
 
 ### 4.2 Subnetwork and input ports
 
@@ -548,10 +567,11 @@ splits in one. The noise of the subnetwork's step `j`, the step from its sample 
 is drawn with `step_key(k, j)`: `j` folded into the consumer's key, low 32-bit word then high, so
 that no step count wraps into a repeat. `j` is counted on the subnetwork's own grid since the
 initial condition, warm-up included — not in base ticks, which a faster subnetwork elsewhere in
-the network would renumber. `k_input` draws `$\eta^{in}$` for every node and port at once; the
-model's step key is split once more over the nodes, since `$F$` is written for one node and is
-`vmap`ped. A subnetwork with no noise and a deterministic model carries no key, so a
-deterministic network runs with no PRNG machinery at all. Initial keys are
+the network would renumber. Each consumer draws for every node at once: `k_state` an
+`(n_nodes, d_x)` array of `$\eta$`, `k_input` an `(n_nodes, d_I)` one of `$\eta^{in}$`, and
+`k_model` an `(n_nodes, n_eps)` one of `$\varepsilon$`, whose rows the `vmap`ped `$F$` takes. A
+subnetwork with no noise and a deterministic model carries no key, so a deterministic network
+runs with no PRNG machinery at all. Initial keys are
 `split(root, n_subnets)` assigned in **name-sorted order**, so permuting the subnetwork list
 changes nothing (§5) — sorted rather than hashed because Python's `hash()` on strings is salted
 per process. Every subnetwork takes its place in that split whether or not it draws, so adding
@@ -562,13 +582,14 @@ A step's noise is thus a function of its key and its index alone. Chained runs, 
 carries; a shorter run is a prefix of a longer one; and the noise can be drawn ahead in any
 grouping without changing it. The loop uses that: it runs **blocks** of `noise_block`
 supersteps, an outer `lax.scan` over whole blocks and one shorter block for the remainder, and
-each block starts with a single draw of the state and input noise of all its steps, `vmap`ped
-over their indices. One draw per step is a few small operations whose fixed cost dominated the
-step of a small network on CPU — about half of it for 76 nodes. `noise_block` is chosen at
+each block starts with a single draw of the state noise, the input noise and the model's
+normals of all its steps, `vmap`ped over their indices. One draw per step is a few small
+operations whose fixed cost dominated the step of a small network on CPU — about half of it for
+76 nodes. `noise_block` is chosen at
 `configure()` from the normals a superstep draws (`noise.block_size`): about 1024 normals a
 block, but no fewer than 8 supersteps and no more than 64, and never more than 2^22 normals.
-It is in `NetworkPlan` and changes speed only. A probabilistic `$F$` cannot be drawn ahead, since
-the model decides its own distribution; it gets its step key per step.
+It is in `NetworkPlan` and changes speed only. A probabilistic `$F$` is drawn ahead like the rest,
+because it takes standard normals rather than a key (§4.1).
 
 **The root key is `simulate(init=..., key=...)`** — a settled part of the public API, agreed
 with the project owner as the completion of `usage_sketch.py`, which calls `simulate()` with
@@ -969,6 +990,14 @@ Documented, not solved, in v1.
   equals `simulate(T=W)` with its result thrown away followed by `simulate(T, state=...)` —
   monitor states included, which is the assertion that pins warm-up to *output discarded,
   monitors not disabled*.
+- **Trained models.** Files exported by ndsr with random weights, one per cell and observation
+  function (`tests/data/trained/`, written by `scripts/export_test_models.py`), each reproducing
+  its float64 reference rollout to round-off: that pins the reading of every array, the scaling
+  and the output transforms against an independent implementation. Each rule of
+  `trained_model_format.md` §6 broken once in an otherwise valid file, and rejected with the
+  entry named. In a network: a `deterministic_rnn` without inputs reproduces its reference, and
+  an RSSM's normals are those of its consumer key, as for the other noise; `grad` and `vmap` over
+  `$\theta$` reach the model through `simulate(parameters=...)`.
 - **JAX contracts.** Through `simulate(parameters=...)` itself: an override equals, bitwise,
   the network declared with that value — `$\theta$`, weights, delays on and off the grid, lengths
   and velocity, both noise amplitudes; overrides recompile nothing; `vmap` over velocity,
@@ -991,6 +1020,7 @@ Documented, not solved, in v1.
 | M5 | discrete-time and ANN models: `DiscreteModel`, RSSM loader, input noise, warm-up-based latent init |
 | M6 | BOLD monitor, further couplings, `simulate(parameters=...)`, velocity sweeps and delay gradients, `grad`/`vmap` hardening |
 | M7 | sparse connectivity (§4.8): canonicalization, the fan-in layout and its padding, `max_fan_in`, support-restricted horizon, `$\pi^c_{src}$`-reduced source buffers |
+| M8 | trained models (`trained_model_format.md`): the reader, `DeterministicRNN`, the RSSM rewritten to the format, `load`; a probabilistic `$F$` taking `eps`, drawn in blocks |
 
 M0–M3 give a usable single-rate simulator and should have a solid test suite before M4, which
 is where the actual novelty — and most of the risk — sits.

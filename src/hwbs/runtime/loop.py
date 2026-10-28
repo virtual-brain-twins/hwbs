@@ -4,9 +4,10 @@ Two jitted entry points: `advance` runs the loop and keeps nothing but the state
 `record` runs it with monitors writing into preallocated outputs. Both are built from the same
 superstep body, so a warm-up is the same arithmetic as a recorded run.
 
-The supersteps run in blocks of `plan.noise_block`, each drawing the state and input noise of
-all its steps at once (design.md §4.5). The noise of a step depends on its key and its index
-alone, so neither the block size nor where a run ends changes any result.
+The supersteps run in blocks of `plan.noise_block`, each drawing the noise of all its steps at
+once -- state noise, input noise and the normals of a probabilistic F (design.md §4.5). The
+noise of a step depends on its key and its index alone, so neither the block size nor where a
+run ends changes any result.
 """
 
 from functools import partial
@@ -29,10 +30,12 @@ from hwbs.typing import Array, Key
 Outputs = dict[str, tuple[Array, ...]]
 # The keys of each drawing subnetwork's consumers: state noise, input noise, a probabilistic F.
 Streams = dict[str, tuple[Key | None, Key | None, Key | None]]
-# The standard normals drawn ahead, per subnetwork with state or input noise: for each, an array
-# over (firings, n_nodes, d_x) and one over (firings, n_nodes, d_I), None where absent, behind
-# any leading axis over supersteps.
-Draws = dict[str, tuple[Array | None, Array | None]]
+# The standard normals drawn ahead, per subnetwork that draws: for each, an array over
+# (firings, n_nodes, d_x) for state noise, one over (firings, n_nodes, d_I) for input noise and one
+# over (firings, n_nodes, n_eps) for the model, None where absent, behind any leading axis over
+# supersteps.
+type Normals = tuple[Array | None, Array | None, Array | None]
+Draws = dict[str, Normals]
 type Carry = tuple[SimState, Outputs | None]
 
 
@@ -48,22 +51,23 @@ def _streams(plan: NetworkPlan, state: SimState) -> Streams:
 
 
 def _draw(plan: NetworkPlan, streams: Streams, state: SimState, length: int) -> Draws:
-    """The state and input noise of the next `length` supersteps, over (superstep, firing, ...).
+    """The noise of the next `length` supersteps, over (superstep, firing, ...).
 
     Step `j` of a subnetwork -- the step from its sample `j` to `j + 1` -- draws with
     `step_key(k, j)`, `j` counted on the subnetwork's own grid since the initial condition.
     """
     draws = {}
     for sp in plan.subnets:
-        k_state, k_input, _ = streams.get(sp.name, (None, None, None))
-        if k_state is None and k_input is None:
+        if sp.name not in streams:
             continue
+        k_state, k_input, k_model = streams[sp.name]
         shape = (length, plan.superstep // sp.ticks, sp.size)
         j0 = state.n // sp.ticks
         dtype = state.subnets[sp.name].x.dtype
         draws[sp.name] = (
             _block(k_state, j0, (*shape, sp.n_state), dtype),
             _block(k_input, j0, (*shape, sp.n_inputs), dtype),
+            _block(k_model, j0, (*shape, sp.n_eps), dtype),
         )
     return draws
 
@@ -100,14 +104,11 @@ def _superstep(
             if p % sp.ticks:
                 continue
             q = p // sp.ticks  # which firing of the superstep this is
-            eta_state, eta_input = (
-                None if eta is None else eta[q] for eta in draws.get(sp.name, (None, None))
+            eta_state, eta_input, eps = (
+                None if eta is None else eta[q] for eta in draws.get(sp.name, (None, None, None))
             )
-            k_model = streams.get(sp.name, (None, None, None))[2]
-            if k_model is not None:
-                k_model = noise.step_key(k_model, tick // sp.ticks)
             x, y = step_subnetwork(
-                plan, sp, params, offsets, incoming, tick, p, eta_state, eta_input, k_model
+                plan, sp, params, offsets, incoming, tick, p, eta_state, eta_input, eps
             )
             previous = incoming[sp.name]
             # Absolute index of the sample just produced, on the subnetwork's own grid, and its

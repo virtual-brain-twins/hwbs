@@ -17,6 +17,7 @@ import numpy as np
 from hwbs.connectivity.coupling import Coupling
 from hwbs.connectivity.select import PortSelection
 from hwbs.integrate import Stepper
+from hwbs.models.base import DiscreteModel
 from hwbs.monitors.base import Transform
 from hwbs.ports import PostFn
 from hwbs.typing import Array
@@ -140,6 +141,12 @@ class SubnetPlan:
     @property
     def n_outputs(self) -> int:
         return len(self.dynamics.model.output_ports)
+
+    @property
+    def n_eps(self) -> int:
+        """The standard normals the model's own F takes per node and step; 0 if it draws none."""
+        model = self.dynamics.model
+        return model.n_eps if self.stochastic and isinstance(model, DiscreteModel) else 0
 
 
 @dataclass(frozen=True)

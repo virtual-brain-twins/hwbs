@@ -290,6 +290,7 @@ What changed:
 - **Loop** ([runtime/loop.py](../src/hwbs/runtime/loop.py)): an outer scan over blocks of
   `noise_block` supersteps, then one shorter block for the remainder. Each block starts with
   one draw of all its state and input noise. A probabilistic `F` still gets its key per step.
+  (Since M8 it takes standard normals instead, drawn in the same blocks: design.md §4.1, §4.5.)
 - **Steppers** ([integrate/](../src/hwbs/integrate/)) receive the step's standard normals `eta`
   in place of a key, and still apply the `sqrt(dt)` scaling and the stage sharing themselves.
   This departs from the proposal in one point: the proposal had each stepper declare how many

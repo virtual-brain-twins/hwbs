@@ -113,7 +113,7 @@ x64 matters: at float32 the convergence tests measure the floor, not the method.
 
 ## Current state
 
-**M0–M7 are implemented**: `timegrid`, model protocols, `Linear` and `WilsonCowan`,
+**M0–M8 are implemented**: `timegrid`, model protocols, `Linear` and `WilsonCowan`,
 Euler/Heun, `Result`, warm-up and `state=` continuation (M0); observable ring buffers,
 intra-subnetwork connections with dynamic delays resolved in the prologue, `Coupling`/`Direct`,
 the `(n_tgt, K)` gather at `K = n_src`, `set_post`, an explicit `history=`, and
@@ -124,8 +124,8 @@ the `(n_tgt, K)` gather at `K = n_src`, `set_post`, an explicit `history=`, and
 with static delays and a configure-time causality check, `linear`, and `mean` through
 windowed-mean buffers derived from the history (M4); discrete-time models with a
 pass-through stepper (`integrate/discrete.py`) and a `stochastic` flag for a probabilistic `F`,
-input noise (`set_input_noise`), and the provisional Dreamer-style `RSSM` with its `.npz` loader
-(`models/ann/rssm.py`), warm-up being the way to its latent init (M5); the `Bold` monitor, a
+input noise (`set_input_noise`), and a first, provisional RSSM, warm-up being the way to its
+latent init (M5); the `Bold` monitor, a
 `TemporalAverage` with a Balloon–Windkessel stage carried in `MonitorState`, the `Difference`,
 `Kuramoto` and `Sigmoidal` couplings, and `simulate(parameters=...)` -- overrides in user units by
 subnetwork name and connection handle (`network/parameters.py`), tracer-safe, so `vmap`/`grad`/
@@ -134,12 +134,18 @@ subnetwork name and connection handle (`network/parameters.py`), tracer-safe, so
 `(n_tgt, K)` layout through the same gather as dense, `max_fan_in=` bounding `K` (in place of
 the `max_nnz=` design.md first had), delays and the horizon read on the support, per-edge and
 whole-pattern overrides through `parameters=`, and every connection reading a buffer derived
-from the history, keyed by (`pi_src`, `n_w`) (M7).
+from the history, keyed by (`pi_src`, `n_w`) (M7); trained models read from
+[trained_model_format.md](docs/trained_model_format.md) files or built from typed parts
+(`Column`, `Scaling`, `MLP`, `cells`) -- `DeterministicRNN` and `RSSM` on a shared `TrainedModel`
+base, `hwbs.models.ann.load`, the reader validating every rule of its §6 -- and `DiscreteModel.step` taking the step's `n_eps` normals `eps` in place of a key, drawn in
+blocks with the rest of the noise (M8). Their tests reproduce reference rollouts of files ndsr
+exported (`tests/data/trained/`, written by `scripts/export_test_models.py` in ndsr's
+environment).
 What is not built is rejected explicitly (`NotImplementedError`) rather than absent silently: a
 traced sparsity pattern (a `vmap` over connectomes).
 All stages of [design.md §7](docs/design.md) are implemented.
 
-**Next: trained models.** [trained_model_format.md](docs/trained_model_format.md) is settled but
-not implemented. `DeterministicRNN` and a rewritten `RSSM` will read it, replacing the provisional
-`models/ann/rssm.py`, and `DiscreteModel.step` will take the step's normals `eps` in place of a
-key, so that a probabilistic `F` is drawn in blocks with the rest of the noise.
+**Next: reproducing wbs's `WholeBrainModel.ipynb`.** A one-off converter in wbs writes its legacy
+trained model to the format; hwbs is checked against `WBM.simulate` without noise over a short
+horizon, then the notebook is redone as `docs/examples/05_…`, with the OU input noise as an
+auxiliary subnetwork ([design_issues.md](docs/design_issues.md) §4).

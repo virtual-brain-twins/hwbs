@@ -39,7 +39,7 @@ from hwbs.network.schedule import build as build_schedule
 from hwbs.network.subnetwork import Subnetwork
 from hwbs.ports import PostFn
 from hwbs.runtime.state import float_dtype
-from hwbs.typing import Array, Key, Theta, Time
+from hwbs.typing import Array, Theta, Time
 
 
 @dataclass(frozen=True)
@@ -61,14 +61,13 @@ class NodeBatched:
         assert isinstance(self.model, ContinuousModel)
         return jax.vmap(self.model.dfun)(x, theta, u)
 
-    def step(self, x: Array, theta: Theta, u: Array, key: Key | None) -> Array:
-        """F for every node; a probabilistic F gets a key of its own per node."""
+    def step(self, x: Array, theta: Theta, u: Array, eps: Array | None) -> Array:
+        """F for every node; a probabilistic F gets its node's row of `eps`."""
         model = self.model
         assert isinstance(model, DiscreteModel)
-        if key is None:
+        if eps is None:
             return jax.vmap(lambda x, theta, u: model.step(x, theta, u, None))(x, theta, u)
-        keys = jax.random.split(key, x.shape[0])
-        return jax.vmap(model.step)(x, theta, u, keys)
+        return jax.vmap(model.step)(x, theta, u, eps)
 
     def observe(self, x: Array, theta: Theta) -> Array:
         return jax.vmap(self.model.observe)(x, theta)
@@ -130,11 +129,11 @@ def compile_network(
         theta = {name: jnp.asarray(v, dtype=float_dtype()) for name, v in s.parameters.items()}
         params[s.name] = SubnetParams(theta=theta, sigma=_sigma(s), sigma_in=_sigma_in(s))
 
-    # The standard normals drawn ahead per superstep: state and input noise, not a model's own.
+    # The standard normals drawn ahead per superstep: state noise, input noise and a model's own.
     drawn = sum(
         (schedule.superstep // sp.ticks)
         * sp.size
-        * (sp.n_state * sp.state_noise + sp.n_inputs * sp.input_noise)
+        * (sp.n_state * sp.state_noise + sp.n_inputs * sp.input_noise + sp.n_eps)
         for sp in plans
     )
     net = NetworkPlan(
@@ -422,8 +421,8 @@ def _check_model_shapes(model: ContinuousModel | DiscreteModel, where: str) -> N
     label = f"{where}: {type(model).__name__}"
 
     if isinstance(model, DiscreteModel):
-        key = jax.random.key(0) if model.stochastic else None
-        dx = jax.eval_shape(model.step, x, theta, u, key)
+        eps = jax.ShapeDtypeStruct((model.n_eps,), dtype) if model.stochastic else None
+        dx = jax.eval_shape(model.step, x, theta, u, eps)
         name = "step"
     else:
         dx = jax.eval_shape(model.dfun, x, theta, u)

@@ -9,7 +9,7 @@ from hwbs.connectivity import history, select
 from hwbs.network.plan import NetworkPlan, Params, SubnetPlan
 from hwbs.runtime.prologue import Offsets
 from hwbs.runtime.state import SubnetState
-from hwbs.typing import Array, Key, Theta
+from hwbs.typing import Array, Theta
 
 
 def step_subnetwork(
@@ -22,14 +22,14 @@ def step_subnetwork(
     phase: int,
     eta_state: Array | None,
     eta_input: Array | None,
-    k_model: Key | None,
+    eps: Array | None,
 ) -> tuple[Array, Array]:
     """x_k -> (x_{k+1}, y_{k+1}) for every node of one subnetwork, firing at `tick`.
 
     `incoming` is the state every subnetwork firing on this tick reads; `phase` is the tick's
-    static position within the superstep. `eta_state` and `eta_input` are the step's standard
-    normals, drawn ahead by the loop, and `k_model` the key a probabilistic F draws with; each
-    is None where its consumer is absent (design.md §4.5).
+    static position within the superstep. `eta_state`, `eta_input` and `eps` are the step's
+    standard normals for state noise, input noise and a probabilistic F, drawn ahead by the loop;
+    each is None where its consumer is absent (design.md §4.5).
     """
     subnet = params.subnets[sp.name]
     theta = subnet.theta
@@ -44,7 +44,7 @@ def step_subnetwork(
     dt = float(sp.dt)
     if sp.discrete:
         x_next = sp.stepper(
-            lambda x, theta, u: sp.dynamics.step(x, theta, u, k_model),
+            lambda x, theta, u: sp.dynamics.step(x, theta, u, eps),
             x,
             theta,
             lambda s: u,

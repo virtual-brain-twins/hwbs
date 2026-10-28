@@ -384,9 +384,9 @@ are a `DiscreteModel` (`design.md` §4.1):
 | `rssm` | `stochastic=True`. `step` takes the step's $d_s$ normals $\varepsilon$ as an argument, and hwbs draws them in blocks with the rest of the noise (`design.md` §4.5). `from_file(..., sample=False)` sets $\varepsilon = 0$, making the model deterministic |
 
 `DeterministicRNN.from_file(path)` and `RSSM.from_file(path)` each read their own type and
-reject the other. `hwbs.models.ann.load(path)` dispatches on `model`. The cell is a detail of
-the file, not a class: every cell of §5.3 is one function from $(v, x, [c])$, which both model
-types share. Scaling happens inside `step` and `observe`, so ports, $\theta$ and the input-noise
+reject the other. `hwbs.models.ann.load(path)` dispatches on `model`. The cell is a part of
+the model, not a model class of its own: every cell of §5.3 is a class in
+`hwbs.models.ann.cells`, shared by both model types. Scaling happens inside `step` and `observe`, so ports, $\theta$ and the input-noise
 amplitude $\sigma^{in}$ are all in physical units, as `modeling.md` requires.
 
 hwbs also rejects a file in which an input name equals one of the generated state variable
