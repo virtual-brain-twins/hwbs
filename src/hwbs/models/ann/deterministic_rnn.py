@@ -22,16 +22,24 @@ from hwbs.typing import Array, Theta, Time
 
 class DeterministicRNN(TrainedModel):
     """A trained `deterministic_rnn`, read with `DeterministicRNN.from_file(path)` or built from
-    its parts:
+    its parts.
 
-    dt: the time step in ms, intrinsic to the model
-    inputs, parameters, observables: the input ports, the entries of theta and the output ports,
-        as `Column`s or bare names
-    cell: a `cells.ResidualMLP`, `cells.LPV` or `cells.GRU`, taking `d_I + d_theta` inputs
-    observation: the `MLP` that reads the observables off the state variables `readout`
-        (all of them, in order, by default); None reads the first `d_y` state variables
-    input_scaling, parameter_scaling, observable_scaling: `Scaling`s; None is the identity
-    observable_transform: `"identity"` or `"exp"` per observable; None is identity throughout
+    Args:
+        dt: The time step in ms, intrinsic to the model.
+        inputs: The input ports, as `Column`s or bare names.
+        parameters: The entries of theta, as `Column`s or bare names.
+        observables: The output ports, as `Column`s or bare names.
+        cell: A `cells.ResidualMLP`, `cells.LPV` or `cells.GRU`, taking `d_I + d_theta`
+            inputs.
+        observation: The `MLP` that reads the observables off the state variables
+            `readout`; None reads the first `d_y` state variables.
+        readout: The state variables `observation` reads, by index; all of them, in order,
+            by default.
+        input_scaling: A `Scaling`; None is the identity.
+        parameter_scaling: A `Scaling`; None is the identity.
+        observable_scaling: A `Scaling`; None is the identity.
+        observable_transform: `"identity"` or `"exp"` per observable; None is identity
+            throughout.
     """
 
     MODEL = "deterministic_rnn"

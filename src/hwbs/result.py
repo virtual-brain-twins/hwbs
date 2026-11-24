@@ -18,10 +18,15 @@ from hwbs.typing import Array
 
 @dataclass(frozen=True)
 class Series:
-    """One monitor's output."""
+    """One monitor's output.
 
-    time: np.ndarray  # (n_samples,), ms, relative to the start of the run
-    data: Array  # (n_samples, n_nodes, n_channels)
+    Attributes:
+        time: `(n_samples,)`, the sample labels in ms from the start of the recorded run.
+        data: `(n_samples, n_nodes, n_channels)`.
+    """
+
+    time: np.ndarray
+    data: Array
 
 
 jax.tree_util.register_pytree_node(
@@ -32,7 +37,11 @@ jax.tree_util.register_pytree_node(
 
 
 class Result:
-    """Monitor outputs by subnetwork (by name or position), then by monitor index."""
+    """Monitor outputs by subnetwork (by name or position), then by monitor index:
+    `result['cortex'][0].data`.
+
+    A pytree, so it can be returned from a function under `jit`, `vmap` or `grad`.
+    """
 
     def __init__(self, series: Mapping[str, tuple[Series, ...]], final_state: SimState) -> None:
         self._series = dict(series)

@@ -13,6 +13,8 @@ import jax.numpy as jnp
 from hwbs.errors import ConfigurationError
 from hwbs.typing import Array
 
+__all__ = ["Coupling", "Difference", "Direct", "Kuramoto", "Sigmoidal"]
+
 
 @runtime_checkable
 class Coupling(Protocol):
@@ -23,8 +25,8 @@ class Coupling(Protocol):
     coupling that `needs_target`, and `None` otherwise. The result is `(n_tgt, K)`: the weights
     multiply it and the sum over sources follows.
 
-    A coupling ends up in the static plan of the jitted simulation, so it must be hashable; a
-    frozen dataclass is the natural spelling.
+    To write one, implement `needs_target` and `pre`. A coupling ends up in the static plan of
+    the jitted simulation, so it must be hashable; a frozen dataclass is the natural spelling.
     """
 
     @property

@@ -74,15 +74,24 @@ class Network:
         window: Time | None = None,
         max_fan_in: int | None = None,
     ) -> Connection:
-        """Connect output port(s) of one subnetwork to an input port of another,
-        `weights[to, from]` of shape `(n_tgt, n_src)`.
+        """Connect output port(s) of one subnetwork to an input port of another.
 
-        `source` is `(subnetwork, port)` or `(subnetwork, [ports])`, the latter with
-        `reduce_ports`; `target` is `(subnetwork, port)`. Both subnetworks must be part of this
-        network, and may be the same one: `Subnetwork.connect` is this call with
-        `source is target`. The remaining arguments are those of `Subnetwork.connect`.
+        The arguments are those of `Subnetwork.connect`, except that each endpoint names its
+        subnetwork. `Subnetwork.connect` is this call with the same subnetwork at both ends.
 
-        Returns the connection, the handle `simulate(parameters=...)` addresses it by.
+        Between subnetworks of different time steps, `bridge` is required: how a slow source is
+        read at a fast target's steps (typically `'linear'`), or a fast one at a slow target's
+        (typically `'mean'`), is a modeling choice, so it is never made silently. No bridge
+        delivers a source value from later than the reader's own time.
+
+        Args:
+            source: `(subnetwork, port)`, or `(subnetwork, [ports])` with `reduce_ports`.
+            target: `(subnetwork, port)`, an input port.
+            weights: `(n_target, n_source)`, indexed `[to, from]`; dense or scipy sparse.
+
+        Returns:
+            The connection: the handle by which `simulate(parameters=...)` overrides its
+            weights and delays.
         """
         where = f"connection {len(self._connections)} of the network"
         src = self._endpoint(source, "source", where)
@@ -152,32 +161,39 @@ class Network:
     ) -> Result:
         """Run for `T` ms, after `warmup` ms whose output is discarded.
 
-        Exactly one of `init` (initial conditions by subnetwork name) and `state` (the
-        `final_state` of an earlier result, to continue it) is given.
+        The first call with a given `T` and `warmup` compiles, as does the first after the spec
+        changes; values given through `init`, `state`, `key` and `parameters` never recompile.
+        `configure()` is called as needed.
 
-        With `init`, the past of the observables is taken to have rested at the initial state.
-        `history` gives it explicitly instead, by subnetwork name: a `(horizon, n_nodes, d_y)`
-        array in time order, its last entry at t = 0 and the one before at t = -dt. The horizon
-        follows from the largest delay reading the subnetwork; a wrong shape is reported with
-        the expected one.
+        Args:
+            T: The length of the recorded run, ms.
+            init: Initial conditions for every subnetwork, by name: an `(n_nodes, n_state)`
+                array, a dict `{state_var: scalar or (n_nodes,)}`, or `'zeros'`. The past the
+                delays read is taken to have rested at this state. Exactly one of `init` and
+                `state` is given.
+            state: The `final_state` of an earlier result, to continue it: history, noise
+                streams and monitors included, so a run split in two equals the run in one.
+            history: With `init`, the past of the observables by subnetwork name, instead of
+                the resting one: `(horizon, n_nodes, n_output_ports)` in time order, its last
+                entry at t = 0. A wrong shape is reported with the expected one.
+            key: Seeds the noise; a JAX PRNG key or an integer. Defaults to a fixed seed, so
+                runs are reproducible. Goes with `init`; a `state` carries its own streams.
+            warmup: Run this long first, ms, and record nothing. Monitors run through it, so a
+                stateful one (`Bold`) starts the recorded run past its own transient.
+            parameters: Overrides for this run only, in the units of the spec. By subnetwork
+                name, a dict with any of `'parameters'` (model parameters by name),
+                `'state_noise'` and `'input_noise'` (sigma by the name given to
+                `set_state_noise` / `set_input_noise`; only amplitudes change: whether a
+                subnetwork draws is fixed by the spec). By the connection `connect()`
+                returned, a dict with any of `'weights'`, `'delays'` (ms), `'lengths'` and
+                `'velocity'`. The values may be JAX tracers, so this is the route to sweeps
+                with `vmap` and gradients with `grad`. Delays must stay within the
+                connection's `max_delay`, checked here unless traced. A sparse connection
+                takes per-edge values `(nnz,)` in the order of `connection.edges`; a scipy
+                sparse `weights` replaces the pattern, with rows no wider than `max_fan_in`.
 
-        `key` seeds the noise, a JAX PRNG key or an integer; it defaults to a fixed seed, so a
-        run is reproducible unless given another. Each subnetwork's stream is derived from it by
-        name. A `state` carries its streams onwards, so `key` goes with `init` too.
-
-        `parameters` replaces configured values for this run only, in the units and under the
-        names of the spec: by subnetwork name, a dict with any of `'parameters'` (theta by
-        name), `'state_noise'` and `'input_noise'` (amplitudes by the name given to
-        `set_state_noise` / `set_input_noise`); by the connection `connect()` returned, a dict
-        with any of `'weights'`, `'delays'` (ms), `'lengths'` and `'velocity'`. The values
-        may be traced, so this is the route to sweeps with `vmap` and gradients with `grad`;
-        none of them recompiles. What draws, and how far a connection may reach, are fixed by
-        the spec: delays stay within `max_delay`, checked here unless traced.
-
-        A sparse connection takes its per-edge values edge by edge, `(nnz,)` in the order of a
-        canonical CSR matrix's `.data` (`connection.edges`); `delays` and `lengths` may also be
-        a matrix read on the edges. A scipy sparse `weights` replaces the pattern itself: given
-        concretely, and with rows no wider than the connection's `max_fan_in`.
+        Returns:
+            The monitor outputs and the final state.
         """
         if (init is None) == (state is None):
             raise ConfigurationError("give exactly one of init= and state=")

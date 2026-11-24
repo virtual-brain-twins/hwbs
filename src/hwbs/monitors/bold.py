@@ -107,9 +107,11 @@ class Bold(TemporalAverage):
     """The BOLD signal of the reduced observables, averaged over `window` and emitted every
     `dt` ms -- a `TemporalAverage` with a Balloon-Windkessel stage ahead of the average.
 
-    `dt`, `window`, `align` and `reduce_ports` are those of `TemporalAverage`; each channel
-    drives haemodynamics of its own. The haemodynamic constants are in ms units (see the module
-    docstring); `k1`, `k2`, `k3` default to `7 rho`, `2` and `2 rho - 0.2`.
+    `ports`, `dt`, `window`, `align` and `reduce_ports` are those of `TemporalAverage`; `dt`
+    is the repetition time. Each channel drives haemodynamics of its own, which start at rest:
+    a `warmup` in `simulate` carries them past their initial transient. The keyword
+    arguments are the haemodynamic constants of the module docstring, in ms units; `k1`, `k2`,
+    `k3` default to `7 rho`, `2` and `2 rho - 0.2`.
     """
 
     def __init__(

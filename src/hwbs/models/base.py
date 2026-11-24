@@ -35,7 +35,14 @@ class ParamSpec:
 
 @runtime_checkable
 class ContinuousModel(Protocol):
-    """A continuous-time model, dx/dt = f(x, theta, u)."""
+    """A continuous-time model, dx/dt = f(x, theta, u), y = g(x, theta).
+
+    To write one, subclass and declare `state_vars`, `input_ports`, `output_ports` (the
+    observables y) and `param_spec` (`{name: ParamSpec}`), then implement `dfun` and `observe`
+    for a single node: `x` is `(n_state,)`, `u` is `(n_input_ports,)`, and each entry of
+    `theta` is a scalar. They must be JAX-traceable. Batching over nodes, integration, noise
+    and coupling are applied around them.
+    """
 
     state_vars: tuple[str, ...]
     input_ports: tuple[str, ...]
@@ -61,7 +68,13 @@ class ContinuousModel(Protocol):
 
 @runtime_checkable
 class DiscreteModel(Protocol):
-    """A discrete-time model, x_{k+1} = F(x_k, theta, I_k), with an intrinsic time step."""
+    """A discrete-time model, x_{k+1} = F(x_k, theta, I_k), y_k = g(x_k, theta), with an
+    intrinsic time step `dt` in ms.
+
+    Declared like a `ContinuousModel`, with `step` in place of `dfun`. A model whose `F` draws
+    sets `stochastic = True` and `n_eps`, and is given that many standard normals per node and
+    step as `eps`; otherwise `eps` is None.
+    """
 
     state_vars: tuple[str, ...]
     input_ports: tuple[str, ...]

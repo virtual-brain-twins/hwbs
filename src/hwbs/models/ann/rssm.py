@@ -29,17 +29,23 @@ from hwbs.typing import Array, Theta, Time
 
 
 class RSSM(TrainedModel):
-    """A trained `rssm`, read with `RSSM.from_file(path)` or built from its parts:
+    """A trained `rssm`, read with `RSSM.from_file(path)` or built from its parts.
 
-    dt: the time step in ms, intrinsic to the model
-    inputs, parameters, observables: the input ports, the entries of theta and the output ports,
-        as `Column`s or bare names
-    cell: a `cells.GRU` or `cells.LSTM` over `h`, taking `d_s + d_I + d_theta` inputs
-    prior: the `MLP` from `h` to the mean and log-variance of `s`, `2 d_s` outputs
-    decoder: the `MLP` from `[h, s]` to the observables and their log-variance, `2 d_y` outputs
-    input_scaling, parameter_scaling, observable_scaling: `Scaling`s; None is the identity
-    observable_transform: `"identity"` or `"exp"` per observable; None is identity throughout
-    sample: False runs the prior on its mean, which makes the model deterministic
+    Args:
+        dt: The time step in ms, intrinsic to the model.
+        inputs: The input ports, as `Column`s or bare names.
+        parameters: The entries of theta, as `Column`s or bare names.
+        observables: The output ports, as `Column`s or bare names.
+        cell: A `cells.GRU` or `cells.LSTM` over `h`, taking `d_s + d_I + d_theta` inputs.
+        prior: The `MLP` from `h` to the mean and log-variance of `s`, `2 d_s` outputs.
+        decoder: The `MLP` from `[h, s]` to the observables and their log-variance, `2 d_y`
+            outputs.
+        input_scaling: A `Scaling`; None is the identity.
+        parameter_scaling: A `Scaling`; None is the identity.
+        observable_scaling: A `Scaling`; None is the identity.
+        observable_transform: `"identity"` or `"exp"` per observable; None is identity
+            throughout.
+        sample: False runs the prior on its mean, which makes the model deterministic.
     """
 
     MODEL = "rssm"

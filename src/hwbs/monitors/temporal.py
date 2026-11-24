@@ -32,12 +32,23 @@ type Align = Literal["causal", "center"] | Time
 class TemporalAverage:
     """Mean of the reduced observables over `window` ms, emitted every `dt` ms.
 
-    `window` defaults to `dt`. `align` places the window relative to the emit time: `'causal'`
-    ends it there, `'center'` centres it (half a step into the past for an even number of
-    steps), and a time in ms is an explicit lookahead within `[0, window]`. All three are
-    multiples of the monitored subnetwork's step.
+    A run of `T` ms yields `T / dt` samples, `(n_samples, n_nodes, n_channels)`. The sample
+    labelled `t` is the mean over `(t - window + ahead, t + ahead]`, `ahead` being the
+    lookahead `align` sets. A lookahead only moves the labels, which may then start below zero;
+    the simulation never runs past `T`.
 
-    As attributes, `dt` and `window` of `None` mean one step of the monitored subnetwork.
+    Args:
+        ports: The output port(s) recorded.
+        dt: The emit interval, ms.
+        window: The averaging window, ms; defaults to `dt`. Windows may overlap.
+        align: Where the window sits relative to the label: `'causal'` ends it there,
+            `'center'` centres it (half a step into the past for an even number of steps), and
+            a time in ms is an explicit lookahead within `[0, window]`.
+        reduce_ports: How the ports combine into channels: `'none'` keeps one channel per
+            port; `'sum'`, `'mean'` or a sequence of coefficients gives one channel.
+
+    `dt`, `window` and the lookahead must be multiples of the monitored subnetwork's step. As
+    attributes, `dt` and `window` of `None` mean one step.
     """
 
     def __init__(

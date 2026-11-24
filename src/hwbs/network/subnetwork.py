@@ -28,9 +28,19 @@ if TYPE_CHECKING:
 class Subnetwork:
     """A group of nodes sharing one model, one integration method and one time step.
 
-    Per-node parameters are given by name: a scalar broadcasts over nodes, an array must be
-    `(size,)`. A continuous-time model requires `method` and `dt` (ms); a discrete-time model
-    steps at its own intrinsic `dt` and takes neither.
+    Args:
+        model: The model every node runs, a `ContinuousModel` or a `DiscreteModel`. Reusing
+            one instance across simulations lets them share a compilation.
+        name: How results, `init=`, `history=` and `parameters=` refer to this subnetwork.
+        size: The number of nodes.
+        parameters: Model parameters by name. A scalar broadcasts over the nodes, a `(size,)`
+            array gives one value per node; parameters left out take their defaults.
+        method: For a continuous-time model, the integration method: `'euler'`, `'heun'`,
+            `'rk4'`, or, for state noise, `'euler_maruyama'` or `'heun_stochastic'`. A
+            discrete-time model takes none.
+        dt: For a continuous-time model, the time step in ms. Every step in a network must be
+            an integer multiple of the smallest. A discrete-time model steps at its own
+            intrinsic `dt`.
     """
 
     def __init__(
@@ -188,15 +198,53 @@ class Subnetwork:
         window: Time | None = None,
         max_fan_in: int | None = None,
     ) -> Connection:
-        """Connect this subnetwork's nodes among themselves, `weights[to, from]`.
+        """Connect this subnetwork's nodes among themselves.
 
-        `source` names the output port(s) read, `target` the input port driven. With several
-        source ports, `reduce_ports` ('sum', 'mean' or coefficients) is required. Delays are
-        `delays=` in ms, or `lengths=` in mm with a `velocity=` in mm/ms. `weights` may be a
-        scipy sparse matrix, its stored entries -- explicit zeros included -- the edges, with
-        `max_fan_in=` bounding the edges arriving at any one node; see `Connection`.
+        Node `i` receives `sum_j weights[i, j] * coupling(y_j(t - delay[i, j]))` on its input
+        port `target`, summed with every other connection into that port; the port's
+        `set_post` transformation is applied to the sum.
 
-        Returns the connection, the handle `simulate(parameters=...)` addresses it by.
+        Delays, like weights, are simulation parameters rather than compiled-in constants:
+        changing them through `simulate(parameters=...)` does not recompile. Only the history
+        they reach into has a fixed length, set by `max_delay` / `min_velocity`.
+
+        Args:
+            weights: `(size, size)`, indexed `[to, from]`. A scipy sparse matrix stores only
+                its edges; an explicitly stored zero is an edge of weight zero, which a sweep
+                can raise.
+            source: The output port read, or several of them with `reduce_ports`.
+            target: The input port driven.
+            reduce_ports: How several source ports combine into one value: `'sum'`, `'mean'`,
+                or a sequence of coefficients. Required exactly when `source` names several.
+            coupling: The presynaptic transformation, from `hwbs.coupling`; default `Direct()`,
+                the source value as it arrives.
+            ref_port: The target's own output port, for a coupling that compares the source
+                with the target (`Difference`, `Kuramoto`). Only for those.
+            delays: Delays in ms, `(size, size)`. Give either `delays` or `lengths` with
+                `velocity`; with neither, the coupling is instantaneous.
+            lengths: Tract lengths in mm, `(size, size)`; for a sparse `weights`, read on its
+                edges only.
+            velocity: Conduction velocity in mm/ms (1 mm/ms = 1 m/s), with `lengths`.
+            max_delay: The longest delay, in ms, any later run may use; it sizes the history.
+                Defaults to the largest delay given. Declare it to sweep towards longer delays.
+            min_velocity: The same bound for `lengths`: the slowest velocity a run may use.
+            bridge: How a delayed read lands on the source's time grid when it falls between
+                samples. `'floor'` (the default at equal time steps) takes the sample at or
+                before `t - delay`; `'ceil'` and `'nearest'` round up or to the nearest one;
+                `'linear'` interpolates, and is the only bridge with a gradient with respect to
+                the delay; `'mean'` averages the source over `window`. `'ceil'` and `'nearest'`
+                are rejected where they would read a sample from the reader's future, and their
+                delays are fixed at configure time, so changing them recompiles. Required
+                between subnetworks of different time steps (see `Network.connect`).
+            window: The averaging window of `bridge='mean'` in ms; defaults to the target's
+                `dt`.
+            max_fan_in: For a sparse `weights`, the most edges any one node may receive in a
+                later run. Defaults to the widest row given; declare it to swap in denser
+                patterns through `simulate(parameters=...)`.
+
+        Returns:
+            The connection: the handle by which `simulate(parameters=...)` overrides its
+            weights and delays.
         """
         label = f"intra-connection {len(self._connections)} of subnetwork '{self._name}'"
         # The likely slip is Network.connect's (subnetwork, port) spelling, which would

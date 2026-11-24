@@ -3,7 +3,16 @@ import numpy as np
 import pytest
 
 from hwbs.errors import ConfigurationError
-from hwbs.models import ContinuousModel, DiscreteModel, Linear, ParamSpec, WilsonCowan
+from hwbs.models import (
+    ContinuousModel,
+    DiscreteModel,
+    JansenRit,
+    Linear,
+    MontbrioPazoRoxin,
+    ParamSpec,
+    ReducedWongWang,
+    WilsonCowan,
+)
 from hwbs.models.base import validate_model
 
 
@@ -25,7 +34,17 @@ class _Minimal(ContinuousModel):
 
 
 class TestDeclarations:
-    @pytest.mark.parametrize("model", [WilsonCowan(), Linear(), Linear(np.eye(3))])
+    @pytest.mark.parametrize(
+        "model",
+        [
+            WilsonCowan(),
+            Linear(),
+            Linear(np.eye(3)),
+            JansenRit(),
+            ReducedWongWang(),
+            MontbrioPazoRoxin(),
+        ],
+    )
     def test_library_models_are_consistent(self, model):
         validate_model(model)
         assert isinstance(model, ContinuousModel)
@@ -133,3 +152,34 @@ class TestWilsonCowan:
         model = WilsonCowan()
         x = jnp.asarray([0.2, 0.1])
         np.testing.assert_array_equal(model.observe(x, _theta(model)), x)
+
+
+class TestTVBForms:
+    """The models in the form of TVB's: derivatives at a fixed state and input, with TVB's
+    defaults, against the values TVB's own `dfun` returns (tvb-library at the pinned commit)."""
+
+    @pytest.mark.parametrize(
+        ("model", "overrides", "x", "u", "expected"),
+        [
+            (
+                JansenRit(),
+                {},
+                [0.01, 12.0, 15.0, 0.05, -0.3, 0.8],
+                [0.15],
+                [0.05, -0.3, 0.8, -0.010086351514598215, 0.07573776392226317, -0.10783916240881991],
+            ),
+            (ReducedWongWang(), {}, [0.3], [0.5], [0.010164125382832276]),
+            (
+                MontbrioPazoRoxin(),
+                {"cr": 0.7, "cv": 0.3},
+                [0.4, -1.2],
+                [0.5, -0.8],
+                [-0.6416901138162092, 0.970863295825702],
+            ),
+        ],
+        ids=["JansenRit", "ReducedWongWang", "MontbrioPazoRoxin"],
+    )
+    def test_dfun_matches_tvb(self, model, overrides, x, u, expected, rtol):
+        theta = _theta(model) | {k: jnp.asarray(v) for k, v in overrides.items()}
+        dx = model.dfun(jnp.asarray(x), theta, jnp.asarray(u))
+        np.testing.assert_allclose(dx, expected, rtol=rtol)
