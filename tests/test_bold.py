@@ -35,7 +35,7 @@ class TestHaemodynamics:
         equations, the alignment of the held input with its step, and the substepping."""
         subnet = _discrete(dt)
         subnet.set_monitors(monitors.Raw("x"), monitors.Bold("x", dt=dt))
-        assert Bold("x", dt=dt).plan(Fraction(str(dt))).n_substeps == n_substeps
+        assert Bold("x", dt=dt)._transform(Fraction(str(dt))).n_substeps == n_substeps
         res = hwbs.Network([subnet]).simulate(init={"m": [[0.0], [0.3]]}, T=n_steps * dt)
         raw, bold = (np.asarray(s.data) for s in res["m"])
         expected = balloon_windkessel(raw, dt)
@@ -151,17 +151,18 @@ class TestState:
 class TestSpec:
     def test_substeps(self):
         assert MAX_SUBSTEP == 10
-        assert Bold("x", dt=100.0).plan(Fraction(20)).n_substeps == 2
-        assert Bold("x", dt=100.0).plan(Fraction(20)).substep == 10.0
-        assert Bold("x", dt=100.0).plan(Fraction(25)).substep == 25.0 / 3
-        assert Bold("x", dt=100.0).plan(Fraction(1, 10)).n_substeps == 1
+        assert Bold("x", dt=100.0)._transform(Fraction(20)).n_substeps == 2
+        assert Bold("x", dt=100.0)._transform(Fraction(20)).substep == 10.0
+        assert Bold("x", dt=100.0)._transform(Fraction(25)).substep == 25.0 / 3
+        assert Bold("x", dt=100.0)._transform(Fraction(1, 10)).n_substeps == 1
 
     def test_defaults(self):
         bold = Bold(["a", "b"], dt=2000.0, reduce_ports="mean")
         assert bold.window == 2000.0
         assert bold.n_channels == 1
         assert (bold.k1, bold.k2, bold.k3) == pytest.approx((2.38, 2.0, 0.48))
-        assert isinstance(bold, monitors.TemporalAverage)
+        assert isinstance(bold, monitors.Monitor)
+        assert not isinstance(bold, monitors.TemporalAverage)
 
     @pytest.mark.parametrize(
         ("kwargs", "match"),

@@ -37,8 +37,8 @@ from jax import lax
 
 from hwbs.errors import ConfigurationError
 from hwbs.integrate.deterministic import rk4
+from hwbs.monitors.base import Align, Monitor
 from hwbs.monitors.select import ReducePorts
-from hwbs.monitors.temporal import Align, TemporalAverage
 from hwbs.typing import Array, PortName, Theta, Time
 
 # The longest RK4 step the haemodynamics take, ms. Their fastest rate is about 3 s^-1, so this
@@ -103,9 +103,9 @@ class BoldPlan:
         return jnp.stack([ds, dlf, dlv, dlq], axis=-1)
 
 
-class Bold(TemporalAverage):
+class Bold(Monitor):
     """The BOLD signal of the reduced observables, averaged over `window` and emitted every
-    `dt` ms -- a `TemporalAverage` with a Balloon-Windkessel stage ahead of the average.
+    `dt` ms: the temporal average with a Balloon-Windkessel stage ahead of it.
 
     `ports`, `dt`, `window`, `align` and `reduce_ports` are those of `TemporalAverage`; `dt`
     is the repetition time. Each channel drives haemodynamics of its own, which start at rest:
@@ -157,7 +157,7 @@ class Bold(TemporalAverage):
         self.k2 = 2.0 if k2 is None else _check("k2", k2)
         self.k3 = 2.0 * self.rho - 0.2 if k3 is None else _check("k3", k3)
 
-    def plan(self, step: Fraction) -> BoldPlan:
+    def _transform(self, step: Fraction) -> BoldPlan:
         """The static plan at the monitored subnetwork's `step`, ms."""
         n_substeps = math.ceil(step / MAX_SUBSTEP)
         return BoldPlan(

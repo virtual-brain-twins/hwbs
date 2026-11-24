@@ -183,9 +183,9 @@ src/hwbs/
   noise.py           noise-amplitude containers; PRNG key derivation and threading
 
   monitors/
-    base.py          Monitor protocol; MonitorState; the stateful-transform protocol
+    base.py          Monitor, the base of every kind; MonitorState; the stateful-transform protocol
     select.py        reduce_ports: none / sum / mean / coefficient vector
-    temporal.py      TemporalAverage; Raw and Subsample as default-setting constructors
+    temporal.py      Raw, Subsample, TemporalAverage (defaults only); the averaging itself
     bold.py          Balloon–Windkessel
 
   network/
@@ -612,9 +612,10 @@ held constant, the count being decided from `$\Delta$` at configure time and thu
 
 The state rides in `SimState` as one `MonitorState` per monitor, its ring alongside the state of
 its transform. The transform sits in the static plan as a hashable object carrying its own
-arithmetic — rest state, advance, signal — so the averaging code never names `Bold`. `Bold` is a
-`TemporalAverage` with that stage added: same `dt`, `window` (defaulting to `dt`, as for every
-monitor), `align` and `reduce_ports`, each channel driving haemodynamics of its own. The
+arithmetic — rest state, advance, signal — so the averaging code never names `Bold`: every
+`Monitor` has a private `_transform(step)` hook, None by default, and `Bold` is the kind that
+fills it. It takes the same `dt`, `window` (defaulting to `dt`, as for every monitor), `align`
+and `reduce_ports`, each channel driving haemodynamics of its own. The
 equations are Friston et al. (2000) in the log-space states of Stephan et al. (2007), which keep
 flow, volume and deoxyhaemoglobin positive; the constants are keyword arguments in ms units
 (`kappa = 0.65e-3` ms⁻¹, `gamma = 0.41e-6` ms⁻², `tau = 980` ms, an efficacy of `1e-6` ms⁻² per
@@ -652,10 +653,11 @@ be negative and, `$T^{+}_{mon}$` being a multiple of `$\Delta$` and not of `dt`,
 grid. Windows reaching before `t = 0` are covered by warm-up where there is one (§4.7) and by
 the repeated initial observable otherwise.
 
-The smallest window is one sample, so `TemporalAverage` already covers the other two temporal
-monitors: `Raw` is `dt = window = $\Delta$`, `Subsample` is `window = $\Delta$` at a coarser
-`dt`. They exist as constructors that set those defaults, not as separate classes — one
-averaging path, three names for it.
+The smallest window is one sample, so one averaging path covers all three temporal monitors:
+`Raw` is `dt = window = $\Delta$`, `Subsample` is `window = $\Delta$` at a coarser `dt`, and
+`TemporalAverage` is `window` defaulting to `dt`. Each is its own subclass of `Monitor`, setting
+only those defaults, so that `type` and `repr` name what was asked for; `Monitor` itself is not
+instantiated.
 
 Monitors are an ordered list per subnetwork addressed by index. Output arrays are preallocated
 when the plan is completed with `T` (§2), at which point `T / dt` is statically known. They

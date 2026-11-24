@@ -1,8 +1,6 @@
-"""Temporal averaging monitors (design.md §4.6).
-
-`TemporalAverage` is the one averaging path; `Raw` and `Subsample` are constructors setting its
-defaults (`dt = window = Delta`, and `window = Delta` at a coarser `dt`), not classes of their
-own.
+"""Temporal monitors (design.md §4.6): `Raw`, `Subsample` and `TemporalAverage`, which differ
+only in their defaults (`dt = window = Delta`; `window = Delta` at a coarser `dt`; `window = dt`),
+and the averaging every monitor shares.
 
 The sample labelled `t` averages the reduced observables over `(t - T_mon + T+, t + T+]`. It is
 computed on the step `c = t + T+` that completes that window, from the `n_window` newest samples,
@@ -11,14 +9,14 @@ and only *labelled* `t`: a lookahead defers nothing, it moves labels.
 
 from collections.abc import Sequence
 from fractions import Fraction
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 import jax.numpy as jnp
 from jax import lax
 
-from hwbs.errors import ConfigurationError, RateError
+from hwbs.errors import RateError
 from hwbs.monitors import select
-from hwbs.monitors.base import MonitorState
+from hwbs.monitors.base import Align, Monitor, MonitorState
 from hwbs.monitors.select import ReducePorts
 from hwbs.timegrid import as_multiple, as_time, format_ms
 from hwbs.typing import Array, PortName, Time
@@ -26,10 +24,8 @@ from hwbs.typing import Array, PortName, Time
 if TYPE_CHECKING:
     from hwbs.network.plan import MonitorPlan
 
-type Align = Literal["causal", "center"] | Time
 
-
-class TemporalAverage:
+class TemporalAverage(Monitor):
     """Mean of the reduced observables over `window` ms, emitted every `dt` ms.
 
     A run of `T` ms yields `T / dt` samples, `(n_samples, n_nodes, n_channels)`. The sample
@@ -47,64 +43,40 @@ class TemporalAverage:
         reduce_ports: How the ports combine into channels: `'none'` keeps one channel per
             port; `'sum'`, `'mean'` or a sequence of coefficients gives one channel.
 
-    `dt`, `window` and the lookahead must be multiples of the monitored subnetwork's step. As
-    attributes, `dt` and `window` of `None` mean one step.
+    `dt`, `window` and the lookahead must be multiples of the monitored subnetwork's step.
     """
 
     def __init__(
         self,
         ports: PortName | Sequence[PortName],
-        dt: Time | None,
+        dt: Time,
         window: Time | None = None,
         align: Align = "causal",
         reduce_ports: ReducePorts = "none",
     ) -> None:
-        self.ports, self.reduce_ports = select.normalize(ports, reduce_ports)
-        if dt is not None:
-            as_time(dt, "monitor dt")
-        if window is not None:
-            as_time(window, "monitor window")
-        if isinstance(align, str):
-            if align not in ("causal", "center"):
-                raise ConfigurationError(
-                    f"align must be 'causal', 'center' or a time, got '{align}'"
-                )
-        else:
-            as_time(align, "monitor align", allow_zero=True)
-        self.dt = dt
-        self.window = dt if window is None else window
-        self.align = align
-
-    @property
-    def n_channels(self) -> int:
-        return select.n_channels(self.ports, self.reduce_ports)
-
-    def __repr__(self) -> str:
-        return (
-            f"TemporalAverage(ports={list(self.ports)}, dt={self.dt}, window={self.window}, "
-            f"align={self.align!r}, reduce_ports={self.reduce_ports!r})"
-        )
+        super().__init__(ports, dt, window, align, reduce_ports)
 
 
-def Raw(
-    ports: PortName | Sequence[PortName], reduce_ports: ReducePorts = "none"
-) -> TemporalAverage:
+class Raw(Monitor):
     """Every sample of the monitored subnetwork, unaveraged."""
-    return TemporalAverage(ports, dt=None, reduce_ports=reduce_ports)
+
+    def __init__(
+        self, ports: PortName | Sequence[PortName], reduce_ports: ReducePorts = "none"
+    ) -> None:
+        super().__init__(ports, dt=None, reduce_ports=reduce_ports)
 
 
-def Subsample(
-    ports: PortName | Sequence[PortName], dt: Time, reduce_ports: ReducePorts = "none"
-) -> TemporalAverage:
+class Subsample(Monitor):
     """One instantaneous sample every `dt` ms: a window of one step."""
-    monitor = TemporalAverage(ports, dt=dt, reduce_ports=reduce_ports)
-    monitor.window = None
-    return monitor
+
+    def __init__(
+        self, ports: PortName | Sequence[PortName], dt: Time, reduce_ports: ReducePorts = "none"
+    ) -> None:
+        super().__init__(ports, dt=dt, reduce_ports=reduce_ports)
+        self.window = None
 
 
-def resolve_timing(
-    monitor: TemporalAverage, step: Fraction, where: str
-) -> tuple[Fraction, int, int, int]:
+def resolve_timing(monitor: Monitor, step: Fraction, where: str) -> tuple[Fraction, int, int, int]:
     """`(dt, n_dt, n_window, n_ahead)`: the emit interval in ms, then the emit interval, the
     window and the lookahead counted in steps of the monitored subnetwork."""
     unit = "the subnetwork dt"

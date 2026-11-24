@@ -19,7 +19,6 @@ from hwbs.integrate import STEPPERS, discrete
 from hwbs.models.base import ContinuousModel, DiscreteModel
 from hwbs.models.params import warn_out_of_range
 from hwbs.monitors import select
-from hwbs.monitors.bold import Bold
 from hwbs.monitors.temporal import resolve_timing
 from hwbs.network.plan import (
     ConnectionParams,
@@ -407,7 +406,7 @@ def _monitor_plan(s: Subnetwork, k: int) -> MonitorPlan:
     where = f"monitor {k} of subnetwork '{s.name}'"
     selection = select.resolve(monitor.ports, monitor.reduce_ports, s.model.output_ports, where)
     dt, n_dt, n_window, n_ahead = resolve_timing(monitor, s._dt, where)
-    transform = monitor.plan(s._dt) if isinstance(monitor, Bold) else None
+    transform = monitor._transform(s._dt)
     return MonitorPlan(selection, dt, n_dt, n_window, n_ahead, s._dt, transform)
 
 

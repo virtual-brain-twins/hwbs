@@ -91,6 +91,32 @@ class TestSelection:
         assert mon.n_channels == 1
 
 
+class TestKinds:
+    """Each kind is its own class on the one base, differing only in its defaults."""
+
+    def test_defaults(self):
+        raw = monitors.Raw("a")
+        sub = monitors.Subsample("a", dt=0.5)
+        avg = monitors.TemporalAverage("a", dt=0.5)
+        assert (raw.dt, raw.window) == (None, None)
+        assert (sub.dt, sub.window) == (0.5, None)
+        assert (avg.dt, avg.window) == (0.5, 0.5)
+
+    def test_names(self):
+        for kind in (monitors.Raw("a"), monitors.Subsample("a", dt=0.5)):
+            assert isinstance(kind, monitors.Monitor)
+            assert not isinstance(kind, monitors.TemporalAverage)
+            assert repr(kind).startswith(type(kind).__name__ + "(")
+
+    def test_base_is_not_a_monitor_of_its_own(self):
+        with pytest.raises(TypeError, match="base class"):
+            monitors.Monitor("a", dt=0.5)
+
+    def test_set_monitors_rejects_other_objects(self):
+        with pytest.raises(TypeError, match="monitor 0 is a str"):
+            _network("a", raw=False)
+
+
 class TestTemporalAverage:
     @pytest.mark.parametrize(
         ("dt", "window", "align", "n_ahead"),

@@ -15,7 +15,8 @@ from hwbs.integrate import STEPPERS, STOCHASTIC, STOCHASTIC_COUNTERPART
 from hwbs.models.base import ContinuousModel, DiscreteModel, validate_model
 from hwbs.models.params import resolve_parameters
 from hwbs.monitors import select
-from hwbs.monitors.temporal import TemporalAverage, resolve_timing
+from hwbs.monitors.base import Monitor
+from hwbs.monitors.temporal import resolve_timing
 from hwbs.noise import amplitude, state_variable
 from hwbs.ports import Post, PostFn, resolve_post
 from hwbs.timegrid import as_time, format_ms
@@ -95,7 +96,7 @@ class Subnetwork:
         self._size = int(size)
         self._method = method
         self._parameters = resolve_parameters(model.param_spec, parameters or {}, self._size, where)
-        self._monitors: tuple[TemporalAverage, ...] = ()
+        self._monitors: tuple[Monitor, ...] = ()
         self._connections: list[Connection] = []
         self._posts: dict[PortName, PostFn | None] = {}
         self._state_noise: dict[str, np.ndarray] = {}
@@ -137,7 +138,7 @@ class Subnetwork:
         return MappingProxyType(self._parameters)
 
     @property
-    def monitors(self) -> tuple[TemporalAverage, ...]:
+    def monitors(self) -> tuple[Monitor, ...]:
         return self._monitors
 
     @property
@@ -166,10 +167,11 @@ class Subnetwork:
         port, in the units of the port."""
         return MappingProxyType(self._input_noise)
 
-    def set_monitors(self, *monitors: TemporalAverage) -> None:
-        """Replace the monitor list. Port names and time steps are checked here."""
+    def set_monitors(self, *monitors: Monitor) -> None:
+        """Replace the monitor list, of monitors from `hwbs.monitors`. Port names and time steps
+        are checked here."""
         for k, monitor in enumerate(monitors):
-            if not isinstance(monitor, TemporalAverage):
+            if not isinstance(monitor, Monitor):
                 raise TypeError(
                     f"subnetwork '{self._name}': monitor {k} is a {type(monitor).__name__}, "
                     "not a monitor"
