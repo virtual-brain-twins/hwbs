@@ -4,6 +4,19 @@ Sigma is diagonal in v1: one diffusion coefficient per state variable, in
 [state] * ms^-1/2, possibly varying across nodes. It is consumed inside the stepper, which
 owns the sqrt(dt) scaling. The input noise sigma_in of a discrete-time model is a per-step
 amplitude in the units of its port, added after h_post.
+
+The two are separate quantities with separate methods, each addressing one namespace: state
+noise a state variable, input noise an input port. Input noise is for discrete-time models
+only. A continuous-time model generally uses its input nonlinearly, and the SDE formalism gives
+a nonlinear function of white noise no meaning. A trained model needs it because its latent
+state means little, while its inputs are what it was trained on.
+
+The noise of a subnetwork's step `j` is a function of its consumer's key and `j` alone
+(`step_key`). It can therefore be drawn ahead, a block of steps at a time, and a run split
+anywhere continues the same stream. One draw per step was a few small operations whose fixed
+cost was about half of a step on CPU for 76 nodes. `j` counts the subnetwork's own steps since
+the initial condition, warm-up included. Base ticks would not do, since a faster subnetwork
+elsewhere renumbers them.
 """
 
 from collections.abc import Iterable

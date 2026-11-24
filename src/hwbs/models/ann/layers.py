@@ -1,4 +1,4 @@
-"""Dense layers and MLPs (docs/trained_model_format.md §5.1), and the conventions every part of a
+"""Dense layers and MLPs (trained-model-format.md §5.1), and the conventions every part of a
 trained model shares: its arrays are float64 NumPy constants, read-only, cast to the precision of
 the state where they are used; and it checks its own arrays when it is built.
 

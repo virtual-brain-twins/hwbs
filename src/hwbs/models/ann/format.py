@@ -1,4 +1,4 @@
-"""Reading and validating trained-model files (docs/trained_model_format.md, version 1).
+"""Reading and validating trained-model files (docs/reference/trained-model-format.md, version 1).
 
 Host-side NumPy. `read` opens the container (§2); `parse` checks the metadata (§3, §4, the
 members of §5) and every array's dtype and values (§6). The arrays are then offered through

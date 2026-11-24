@@ -2,7 +2,12 @@
 
 Two jitted entry points: `advance` runs the loop and keeps nothing but the state (warm-up);
 `record` runs it with monitors writing into preallocated outputs. Both are built from the same
-superstep body, so a warm-up is the same arithmetic as a recorded run.
+superstep body, so a warm-up is the same arithmetic as a recorded run. Each is static only in its
+own length, so changing the warm-up alone never recompiles the recording.
+
+Monitor outputs ride in the carry and are written on the steps that complete a window, rather
+than stacked as scan outputs. A monitor's `dt` need not divide the superstep, so the number of
+samples per superstep is not constant, and there is nothing of fixed shape to stack.
 
 The supersteps run in blocks of `plan.noise_block`, each drawing the noise of all its steps at
 once -- state noise, input noise and the normals of a probabilistic F (design.md §4.5). The

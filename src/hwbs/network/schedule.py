@@ -2,6 +2,16 @@
 
 Everything here is exact integer or `Fraction` arithmetic on the host. Which subnetwork fires on
 which tick of the superstep is a compile-time constant, so the scan body is straight-line code.
+
+The base tick is the *smallest* dt, not the gcd. A gcd rule would accept 0.3 alongside 0.7 and
+invent a tick on which nothing fires. Requiring multiples of the fastest step keeps the fastest
+subnetwork firing on every tick, and makes commensurability a check the user can fail.
+
+The superstep, `lcm` of the steps in base ticks, is unrolled into the body. That costs compile
+time, not run time. Mutually prime ratios make it explode, so past `MAX_SUPERSTEP` they are
+rejected. The alternative would be a rolled loop, one tick per iteration with `lax.switch` on the
+phase. It would be a second implementation of the loop, and under a `vmap` over the state its
+switch would degenerate into evaluating every branch.
 """
 
 import itertools

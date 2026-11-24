@@ -11,9 +11,9 @@ Read `modeling.md`, `usage_sketch.py` and `design.md` before touching code, and
 
 | Document | Status |
 | --- | --- |
-| [docs/modeling.md](docs/modeling.md) | **Normative.** The mathematics, the notation, and the modeling choices. |
+| [docs/theory/modeling.md](docs/theory/modeling.md) | **Normative.** The mathematics, the notation, and the modeling choices. |
 | [docs/usage_sketch.py](docs/usage_sketch.py) | **Normative.** The public API, as the user will write it. Not runnable. |
-| [docs/trained_model_format.md](docs/trained_model_format.md) | **Normative.** The file format of trained models, owned by hwbs; producers such as ndsr export to it. |
+| [docs/reference/trained-model-format.md](docs/reference/trained-model-format.md) | **Normative.** The file format of trained models, owned by hwbs; producers such as ndsr export to it. |
 | [docs/design.md](docs/design.md) | The technical design: architecture, package layout, algorithms, test plan. |
 
 **Do not deviate from `modeling.md`, `usage_sketch.py` or `trained_model_format.md`, and do not
@@ -135,7 +135,7 @@ subnetwork name and connection handle (`network/parameters.py`), tracer-safe, so
 the `max_nnz=` design.md first had), delays and the horizon read on the support, per-edge and
 whole-pattern overrides through `parameters=`, and every connection reading a buffer derived
 from the history, keyed by (`pi_src`, `n_w`) (M7); trained models read from
-[trained_model_format.md](docs/trained_model_format.md) files or built from typed parts
+[trained-model-format.md](docs/reference/trained-model-format.md) files or built from typed parts
 (`Column`, `Scaling`, `MLP`, `cells`) -- `DeterministicRNN` and `RSSM` on a shared `TrainedModel`
 base, `hwbs.models.ann.load`, the reader validating every rule of its §6 -- and `DiscreteModel.step` taking the step's `n_eps` normals `eps` in place of a key, drawn in
 blocks with the rest of the noise (M8). Their tests reproduce reference rollouts of files ndsr

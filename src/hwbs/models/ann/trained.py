@@ -1,4 +1,4 @@
-"""What the model types of trained models share (docs/trained_model_format.md §4, §5.2, §10): the
+"""What the model types of trained models share (trained-model-format.md §4, §5.2, §10): the
 interface given by the columns, the intrinsic `dt`, and the scaling between physical units and
 the network's own.
 

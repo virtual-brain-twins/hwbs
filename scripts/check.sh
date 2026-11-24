@@ -36,4 +36,7 @@ uv run pytest "$@"
 step "pytest (float32 smoke)"
 HWBS_TEST_X64=0 uv run pytest -m "not x64" "$@"
 
+step "docs (mkdocs build --strict)"
+NO_MKDOCS_2_WARNING=1 uv run --group docs mkdocs build --strict --quiet
+
 printf '\n\033[1;32mall checks passed\033[0m\n'

@@ -9,13 +9,16 @@
 As a first level of organization, the $N$ nodes of the network are divided into non-overlapping subnetworks. On each subnetwork, all nodes share the same model (and numerical discretization if applicable), but the model parameter $\theta$ can vary across the nodes.
 
 Each model is defined by its step function (discrete-time models) or derivative function (dfun; continuous-time models), which depends on the internal states $x_i$, parameters $\theta$, and vector-valued inputs. For discrete-time models with timestep $\Delta$ and temporal indexing $k$ (where $t = k \Delta$), the dynamics are given by
+
 $$
 x_{i,k+1} = F \left(
         x_{i,k}, \theta_i, I_{i,k}
     \right)
     + \sqrt{\Delta} \, \Sigma_i \, \eta_{i,k},
 $$
+
 and for continuous time models
+
 $$
 \dot{x}_i(t) = f \left(
         x_{i}(t), \theta_i, I_{i}(t)
@@ -40,9 +43,11 @@ Note that for trained RNN models, the parameters $\theta_i$ are considered to be
 For ODE/SDE models the observation function is typically identity from the system states.
 Similarly to $F$, if the dependence on the weights is needed to be explicit, we write $g_\phi(x, \theta)$ with $\phi$ representing the weights; usually this subscript is omitted.
 We write
+
 $$
 y_j(t) = g \left( x_j(t), \theta_j \right)
 $$
+
 for the observable vector of node $j$. It is this, rather than the state $x_j$, that couplings transmit and monitors record.
 
 In the technical description, the elements of the input are called "input ports" and elements of observations "output ports". They are named.
@@ -50,6 +55,7 @@ In the technical description, the elements of the input are called "input ports"
 ### Cross-node coupling
 
 The $m$-th element of the input in **continuous time** is:
+
 $$
 I_{i,m}(t) =  h^m_{post} \left(
         \sum_{c \in C_m} 
@@ -60,11 +66,13 @@ I_{i,m}(t) =  h^m_{post} \left(
         \right)
     \right),
 $$
+
 Let's set aside for a moment what the ambiguous term $y_j (t - \tau^c_{ij})$ means and describe everything else first.
 
 The set $C_m$ is the set of couplings associated with $m$-th input, $S(c)$ are the source nodes of coupling $c$, and $w^c_{ij}$ are the weights from $j$ to $i$ — within a coupling, $i$ and $j$ index the target and source subnetworks *locally*, so that $w^c_{ij}$ is an entry of the matrix $W^c$ introduced below. The scalar-valued functions $\pi^c_{src}: \mathbb{R}^{d_y^{src}} \to \mathbb{R}$ and $\pi^c_{tgt}: \mathbb{R}^{d_y^{tgt}} \to \mathbb{R}$ apply a linear reduction to the observable vector of the source and of the target model respectively — the selection of a single output port, or a weighted sum over several of them. Being linear, they commute with the resampling described below, so it does not matter whether they are applied before or after it. The target term $\pi^c_{tgt}(y_i(t))$ needs no resampling: it is evaluated at the target's own current time, which is always on its own grid. Function $h^c_{pre}$ is the presynaptic transformation (useful e.g. for Kuramoto sin coupling), $\tau^c_{ij}$ are the time delays from $j$ to $i$, and $h^m_{post}$ is the post-synaptic transformation (often identity).
 
 Many often used forms of coupling do not use the target variable and contain no presynaptic transformation apart from variable selection, $h^c_{pre}(a, b) = a$. Then the input simplifies to
+
 $$
 I_{i,m}(t) = h^m_{post} \left(
         \sum_{c \in C_m} 
@@ -75,6 +83,7 @@ $$
 Couplings link source subnetwork to target subnetwork, including the special case where source is the target (intra connection). A coupling is described by its connectivity matrix $W^c \in \mathbb{R}^{n_{tgt} \times n_{src}}$, its time delay matrix $D^c$ (can be zero), its source and target port selections $\pi^c_{src}$ and $\pi^c_{tgt}$, its pre-synaptic transformation $h^c_{pre}$, and the interpretation of the delayed term discussed in the next section. The post-synaptic transformation is a property of the input port, not of the coupling link (multiple couplings can target the same input port). It is configured per subnetwork, so two subnetworks running the same model may set it differently; the same holds for the input noise below.
 
 The form of the input in **discrete time** is, with $t = k \Delta$:
+
 $$
 I_{i,k,m}  = h^m_{post} \left(
         \sum_{c \in C_m} 
@@ -86,6 +95,7 @@ I_{i,k,m}  = h^m_{post} \left(
     \right)
     + \sigma^{in}_{i,m} \eta^{in}_{i,k,m}.
 $$
+
 Note that, unlike in continuous-time equations, noise can be assigned to the input. Here $\eta^{in}_{i,k,m} \sim \mathcal{N}(0, 1)$ is again dimensionless and drawn independently for every node, step and port, and $\sigma^{in}_{i,m}$ is a **per-step** amplitude in the units of input port $m$, which like $\Sigma_i$ may vary across the nodes of a subnetwork. Unlike the state noise it carries no $\sqrt{\Delta}$: input noise exists only for discrete-time models, whose $\Delta$ is fixed, so there is no $\Delta$-invariance to be had and no continuous-time counterpart to be comparable with. Note also that it is added *outside* $h^m_{post}$.
 
 ### Bridging across models and discretizations
@@ -96,12 +106,15 @@ Defining its meaning on discrete subnetworks is not a matter of numerical approx
 Note that the term to be interpreted is the observable $y_j$, not the state $x_j$: the resampling is applied after the observation function, not before it. The observable is what the coupling actually transmits; and for a trained model the state is a latent vector whose linear combinations need not correspond to anything, so that averaging or interpolating two latent states and decoding the result is not a meaningful operation, while doing the same to two decoded observables is. It also means that only the observables, not the full states, have to be retained as history.
 
 The options are:
+
 - Rounding the time down, up, or to the nearest discretization grid point,
 - Linear interpolation between neighboring discretization grid points,
 - Averaging $y_j$ over a given window $T_w$, that is
+
     $$
     y_j (t - \tau^c_{ij}) \equiv \frac{1}{n_w} \sum_{l = k_{src} - n_w + 1}^{k_{src}} {y_{j,l}}
     $$
+
     where $y_{j,l} = g(x_{j,l}, \theta_j)$, $k_{src} = \lfloor (t - \tau^c_{ij} ) / \Delta_{src} \rfloor$ is the index on the *source* grid, and $n_w = \max \left( 1, \lfloor T_w / \Delta_{src} \rfloor \right)$.
     The window is half-open, covering the $n_w$ source samples at times in $\left( (k_{src} - n_w) \Delta_{src},\, k_{src} \Delta_{src} \right]$. With the default $T_w = \Delta_{tgt}$ the windows of consecutive target steps then tile the source samples exactly: none is skipped and none counted twice. For other $T_w$ they may overlap or leave gaps, and for $T_w < \Delta_{src}$ the whole thing degenerates to rounding down.
 

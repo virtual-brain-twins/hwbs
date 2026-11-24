@@ -1,7 +1,7 @@
 """Write the trained-model fixtures of tests/data/trained/ with ndsr's exporter.
 
 Each fixture is an ndsr model with random weights, exported to the trained-model format
-(docs/trained_model_format.md) with a float64 reference rollout, which the tests reproduce. One
+(trained-model-format.md) with a float64 reference rollout, which the tests reproduce. One
 file per cell and observation function the format defines. Run in ndsr's environment, from the
 hwbs root:
 

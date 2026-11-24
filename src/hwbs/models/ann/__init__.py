@@ -1,4 +1,4 @@
-"""Models built from trained artificial neural networks (docs/trained_model_format.md).
+"""Models built from trained artificial neural networks (docs/reference/trained-model-format.md).
 
 A model is read from a file with `load(path)`, or `DeterministicRNN.from_file` and
 `RSSM.from_file`; or built from its parts: `Column`s for its interface, `Scaling`s, `MLP`s and a

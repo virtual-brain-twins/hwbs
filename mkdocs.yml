@@ -1,0 +1,97 @@
+site_name: hwbs
+site_description: Whole-brain network simulations with heterogeneous models, in JAX.
+repo_url: https://gitlab.ebrains.eu/viktorsip/hwbs
+repo_name: viktorsip/hwbs
+edit_uri: ""
+# Links name the page file (concepts.html), so the built site also browses from disk.
+use_directory_urls: false
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Light mode
+
+nav:
+  - Home: index.md
+  - Concepts: concepts.md
+  - Theory: theory/modeling.md
+  - Reference:
+      - Network: reference/api/network.md
+      - Models: reference/api/models.md
+      - Trained models: reference/api/trained.md
+      - Coupling: reference/api/coupling.md
+      - Monitors: reference/api/monitors.md
+      - Results: reference/api/results.md
+      - Errors: reference/api/errors.md
+      - Trained-model file format: reference/trained-model-format.md
+  - Developer guide: developer.md
+  - Changelog: changelog.md
+
+# The design-stage files stay in docs/ until their content has moved (docs/_migration.md);
+# examples/ becomes the validation section.
+exclude_docs: |
+  _migration.md
+  design.md
+  design_issues.md
+  usage_sketch.py
+  examples/
+  data/
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.snippets:
+      check_paths: true
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: google
+            show_root_heading: true
+            show_root_full_path: false
+            show_source: false
+            show_bases: false
+            members_order: source
+            merge_init_into_class: true
+            separate_signature: true
+            show_signature_annotations: true
+            signature_crossrefs: true
+            filters: ["!^_"]
+            heading_level: 2
+            show_labels: false
+
+validation:
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn

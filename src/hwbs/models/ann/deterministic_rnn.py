@@ -1,4 +1,4 @@
-"""A deterministic recurrent network (docs/trained_model_format.md §5.4): the cell updates the
+"""A deterministic recurrent network (trained-model-format.md §5.4): the cell updates the
 whole state, with the scaled inputs and parameters as its input,
 
     x' = cell([I~, theta~], x),        y = T(mu + sd o),   o = x[:d_y] or MLP(x[readout]).

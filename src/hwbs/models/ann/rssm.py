@@ -1,4 +1,4 @@
-"""A recurrent state-space model (docs/trained_model_format.md §5.5), run on its prior: there are
+"""A recurrent state-space model (trained-model-format.md §5.5), run on its prior: there are
 no observations to condition on during a simulation.
 
 The state is `x = [h, s]`, or `[h, c, s]` for an LSTM cell: a deterministic recurrent part `h`

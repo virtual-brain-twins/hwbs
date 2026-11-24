@@ -9,6 +9,27 @@ The runtime holds a connection in the fan-in-major layout: `(n_tgt, K)`, row `i`
 edges arriving at target node `i` in canonical order, padded out to the fan-in width `K` with
 zero-weight edges from source node 0 at zero delay. Dense is the case `K = n_src` with the
 columns left implicit, and the coupling kernel is the same gather either way.
+
+What the layout trades:
+
+- **No scatter.** An edge list with `segment_sum` would pack tighter. It would also need a
+  scatter-add, which is slower on GPU, and the order of the sum would then depend on the runtime
+  rather than on the layout.
+- **Hubs pad.** One target with a large fan-in widens every row, so `configure()` warns past a
+  padding ratio of `PADDING_WARNING`. A hybrid layout, fan-in-major up to some `K_0` plus an edge
+  list for the overflow, would add a second gather. It is not built until a real connectome
+  shows it is needed.
+- **The bound is on `K`, not on `nnz`.** `K` is what the layout specializes on. A pattern with
+  no more edges than the configured one still does not fit if one of its rows is wider.
+- **Gradients live on the support.** No gradient exists off the pattern, which is right for a
+  fixed connectome. Learning a connectome from scratch takes a dense matrix.
+
+Nothing switches between the dense and sparse paths: the type of the matrix given decides.
+Choosing by density would make performance unpredictable from the script. Because the two
+paths sum in different orders, it would also make results depend on where a threshold sat.
+
+Grouping edges by delay into one sparse product per delay is not done. The groups depend on the
+delays, which are dynamic.
 """
 
 from dataclasses import dataclass

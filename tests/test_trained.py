@@ -1,4 +1,4 @@
-"""Trained models (docs/trained_model_format.md): files ndsr exported, reproduced against their
+"""Trained models (trained-model-format.md): files ndsr exported, reproduced against their
 reference rollouts; the interface read from the metadata; validation (§6); and the models in a
 network, the RSSM's normals drawn by the loop.
 

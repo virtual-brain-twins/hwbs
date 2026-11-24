@@ -83,7 +83,9 @@ class DiscreteModel(Protocol):
     dt: Time  # intrinsic, read-only, ms
     # Whether F draws. A model that does is given the step's `n_eps` standard normals per node,
     # drawn by the loop with the rest of the noise; one that does not is given None, so a
-    # deterministic network carries no PRNG machinery at all (design.md §4.5).
+    # deterministic network carries no PRNG machinery at all (design.md §4.5). Normals rather
+    # than a key: with a key the model would draw for itself, per node and step, and so pay the
+    # per-step cost that drawing in blocks removes. Non-Gaussian draws would bring a key back.
     stochastic: bool = False
     n_eps: int = 0
 
