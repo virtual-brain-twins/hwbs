@@ -48,7 +48,7 @@ plotting, multi-device sharding.
 | `$\pi^c_{tgt}$` | `ref_port=` |
 | `$h^c_{pre}$` | `Coupling.pre` |
 | `$h^m_{post}$` | `Subnetwork.set_post(port, ...)` |
-| `$\Sigma_i$` | `Subnetwork.set_state_noise(port, sigma=)` |
+| `$\Sigma_i$` | `Subnetwork.set_state_noise(state_var, sigma=)` |
 | `$\sigma^{in}_{i,m}$` | `Subnetwork.set_input_noise(port, sigma=)` |
 | `$\Delta$` | `Subnetwork(dt=)`, or `Model.dt` if intrinsic |
 | `$T_w$` | `window=` on a `mean` bridge |
@@ -228,7 +228,6 @@ class ContinuousModel(Protocol):
     input_ports:  tuple[str, ...]
     output_ports: tuple[str, ...]
     param_spec:   Mapping[str, ParamSpec]
-    additive_ports: Mapping[str, str]    # port -> the state var it feeds additively
 
     def dfun(self, x: Array, theta: Theta, u: Array) -> Array: ...
     def observe(self, x: Array, theta: Theta) -> Array: ...
@@ -253,9 +252,7 @@ All model functions are written **for a single node**; `vmap` over nodes is appl
 `observe` is separate from the dynamics because for a trained model the output ports are a
 decoding of a latent state, not the state itself. Trained weights (`$\psi$`, `$\phi$`) live on
 the model and are shared by all its nodes; `$\theta_i$` lives on the subnetwork and has a
-leading node axis. `additive_ports` is what makes `set_state_noise(port)` checkable — and,
-being a mapping rather than a set, it also says *which* diagonal entry of `$\Sigma_i$` the port
-names.
+leading node axis.
 
 `DiscreteModel.step` takes `eps` because `$F$` may be probabilistic. A model says whether it is
 with `stochastic`, and how many standard normals one step of one node takes with `n_eps`; `$F$`
@@ -532,12 +529,9 @@ into an SpMV.
 
 State noise `$\Sigma_i$` is consumed **inside the stepper**, because the `$\sqrt{\Delta}$`
 scaling is part of the integration scheme; it is stored as a per-node vector over state
-variables (diagonal `$\Sigma$`). `set_state_noise(name, sigma=)` resolves `name` as an input
-port if the model has one by that name — in which case it must be in `additive_ports`, and the
-entry set is the state variable that port feeds — and as a state variable otherwise. The two
-readings agree wherever both exist, and a model where they would not is rejected at
-`configure()`. This is what lets a latent-state model, which exposes no additive port, address
-its noise at all.
+variables (diagonal `$\Sigma$`). `set_state_noise(name, sigma=)` takes a state variable and
+nothing else: an input port of the same name does not shadow it, since the two noise methods
+address different namespaces (modeling.md, *Addressing*).
 Input noise `$\sigma^{in}_{i,m}$` is added to the port buffer after `$h^m_{post}$`, and only
 for discrete-time models; like `$\Sigma_i$` it broadcasts from a scalar or is given per node, and
 like `$\Sigma$` below it sits in `Params`, one `(n_nodes, d_I)` array per subnetwork, zero in the

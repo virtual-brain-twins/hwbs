@@ -358,7 +358,7 @@ class TestChecks:
             noisy_wc().simulate(
                 init=WC_INIT, T=1.0, parameters={"wc": {"state_noise": {"e": -0.1}}}
             )
-        with pytest.raises(PortError, match="'w' is neither an input port"):
+        with pytest.raises(PortError, match="'w' is not a state variable"):
             noisy_wc().simulate(init=WC_INIT, T=1.0, parameters={"wc": {"state_noise": {"w": 0.1}}})
         with pytest.raises(PortError, match="not among the input ports"):
             noisy_map().simulate(

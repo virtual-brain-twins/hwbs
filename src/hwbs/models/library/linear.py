@@ -42,7 +42,6 @@ class Linear(ContinuousModel):
         self.state_vars = tuple(state_vars)
         self.input_ports = self.state_vars
         self.output_ports = self.state_vars
-        self.additive_ports = {v: v for v in self.state_vars}
         self.param_spec = {"gamma": ParamSpec(default=0.0, units="1/ms")}
 
     def dfun(self, x: Array, theta: Theta, u: Array) -> Array:

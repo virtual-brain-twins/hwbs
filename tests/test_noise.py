@@ -264,7 +264,6 @@ class _Driven(hwbs.ContinuousModel):
     input_ports = ("drive",)
     output_ports = ("x",)
     param_spec = {"g": ParamSpec(default=2.0)}  # noqa: RUF012
-    additive_ports = {}  # noqa: RUF012
 
     def dfun(self, x, theta, u):
         return -x + theta["g"] * jnp.tanh(u)
@@ -283,16 +282,22 @@ class TestConfiguration:
         np.testing.assert_array_equal(subnet.state_noise["e"], [0.05, 0.05])
         assert subnet._revision == before + 2
 
-    def test_a_latent_state_is_named_directly(self):
-        subnet = hwbs.Subnetwork(_Driven(), name="d", size=2, method="heun_stochastic", dt=0.1)
+    def test_a_port_named_like_a_state_variable_does_not_hide_it(self):
+        """As in TVB, where a coupling term is named after a state variable: the name means the
+        state variable, whatever the port does with its input."""
+
+        class Named(_Driven):
+            input_ports = ("x",)
+
+        subnet = hwbs.Subnetwork(Named(), name="d", size=2, method="heun_stochastic", dt=0.1)
         subnet.set_state_noise("x", sigma=0.1)
         assert set(subnet.state_noise) == {"x"}
 
     @pytest.mark.parametrize(
         ("model", "name", "sigma", "error", "match"),
         [
-            (WilsonCowan(), "z", 0.1, PortError, r"'z' is neither an input port \['e', 'i'\]"),
-            (_Driven(), "drive", 0.1, ConfigurationError, "does not enter its state equation"),
+            (WilsonCowan(), "z", 0.1, PortError, r"'z' is not a state variable \['e', 'i'\]"),
+            (_Driven(), "drive", 0.1, PortError, r"'drive' is not a state variable \['x'\]"),
             (WilsonCowan(), "e", -0.1, ConfigurationError, "sigma must be non-negative"),
             (WilsonCowan(), "e", np.nan, ConfigurationError, "sigma must be finite"),
             (WilsonCowan(), "e", [0.1, 0.2, 0.3], ConfigurationError, r"shape \(3,\); expected"),

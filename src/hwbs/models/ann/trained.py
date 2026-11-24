@@ -108,7 +108,6 @@ class TrainedModel(DiscreteModel):
     file. This base holds the interface and the scaling, which every type has."""
 
     MODEL: ClassVar[str]
-    additive_ports: Mapping[str, str] = MappingProxyType({})  # the state is latent
 
     def __init__(
         self,
@@ -192,13 +191,6 @@ class TrainedModel(DiscreteModel):
     def _set_state(self, names: Sequence[str]) -> None:
         """Declare the state variables, once the subclass knows them."""
         self.state_vars = tuple(names)
-        # set_state_noise reads a name as an input port before a state variable (§10).
-        clash = sorted(set(self.input_ports) & set(self.state_vars))
-        if clash:
-            raise self._error(
-                f"input(s) {clash} are named like state variables of the model, which would make "
-                "set_state_noise ambiguous"
-            )
 
     def _columns(self, columns: Sequence[ColumnLike], group: str) -> tuple[Column, ...]:
         checked = tuple(Column(c) if isinstance(c, str) else c for c in columns)

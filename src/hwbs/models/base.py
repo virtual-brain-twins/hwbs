@@ -41,9 +41,6 @@ class ContinuousModel(Protocol):
     input_ports: tuple[str, ...]
     output_ports: tuple[str, ...]
     param_spec: Mapping[str, ParamSpec]
-    # port -> the state variable it feeds additively. A mapping rather than a set, because it
-    # also says which diagonal entry of Sigma the port is a handle on.
-    additive_ports: Mapping[str, str]
 
     def dfun(self, x: Array, theta: Theta, u: Array) -> Array: ...
 
@@ -70,7 +67,6 @@ class DiscreteModel(Protocol):
     input_ports: tuple[str, ...]
     output_ports: tuple[str, ...]
     param_spec: Mapping[str, ParamSpec]
-    additive_ports: Mapping[str, str]
     dt: Time  # intrinsic, read-only, ms
     # Whether F draws. A model that does is given the step's `n_eps` standard normals per node,
     # drawn by the loop with the rest of the noise; one that does not is given None, so a
@@ -98,7 +94,7 @@ class DiscreteModel(Protocol):
 def validate_model(model: ContinuousModel | DiscreteModel) -> None:
     """Check that a model's declarations are internally consistent."""
     label = type(model).__name__
-    for attr in ("state_vars", "input_ports", "output_ports", "param_spec", "additive_ports"):
+    for attr in ("state_vars", "input_ports", "output_ports", "param_spec"):
         if not hasattr(model, attr):
             raise ConfigurationError(f"model {label} does not declare {attr}")
 
@@ -124,22 +120,3 @@ def validate_model(model: ContinuousModel | DiscreteModel) -> None:
     for name, spec in model.param_spec.items():
         if not isinstance(spec, ParamSpec):
             raise ConfigurationError(f"model {label}: param_spec['{name}'] is not a ParamSpec")
-
-    for port, var in model.additive_ports.items():
-        if port not in model.input_ports:
-            raise ConfigurationError(
-                f"model {label}: additive port '{port}' is not one of its input ports "
-                f"{list(model.input_ports)}"
-            )
-        if var not in model.state_vars:
-            raise ConfigurationError(
-                f"model {label}: additive port '{port}' feeds '{var}', which is not one of "
-                f"its state variables {list(model.state_vars)}"
-            )
-        # A name read as a port and as a state variable must mean the same entry of Sigma
-        # (design.md §4.5); otherwise set_state_noise(name) would be ambiguous.
-        if port in model.state_vars and var != port:
-            raise ConfigurationError(
-                f"model {label}: '{port}' is both an input port feeding '{var}' and a state "
-                "variable of its own, so a noise handle by that name would be ambiguous"
-            )

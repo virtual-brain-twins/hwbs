@@ -63,13 +63,11 @@ class LinearMap(hwbs.DiscreteModel):
     built `stochastic` -- `eta` is then the one normal `eps` the loop hands F per step -- and is
     how a probabilistic F is tested. Its stationary variance is
     `c^2 / (1 - a^2)`, and each noise source adds its own per-step variance to the numerator.
-    The input enters through a non-additive port, so the state variable is named directly.
     """
 
     state_vars = ("x",)
     input_ports = ("u",)
     output_ports = ("x",)
-    additive_ports = {}  # noqa: RUF012
 
     def __init__(self, dt=1.0, stochastic=False):
         self.dt = dt

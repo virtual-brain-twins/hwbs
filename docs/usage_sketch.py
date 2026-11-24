@@ -56,7 +56,7 @@ model1 = RSSM.from_file("rssm_cortex.npz")
 
 # Each model defines its input_ports and output_ports.
 # input_ports is where connections can be targeted, and -- for discrete-time models --
-#   input noise; they also serve as handles for state noise on the state variable they feed
+#   input noise
 # output_ports is from where connections can be sourced, and what can be monitored (observables)
 # In case of ODE models, both input and output ports correspond to the state variables.
 # For trained ANN-based models, inputs and outputs depend on how (on what) the model was trained.
@@ -125,8 +125,8 @@ subnet1.set_post('iL4E', 'tanh')         # string for standard operations, or a 
 # broadcasts over nodes, an (n1,) array gives it per node.
 subnet1.set_input_noise('iL4E', sigma=0.001)   # Default: none
 
-# State noise (set_state_noise) is available here too. This model's state is latent, so no
-# input port is a handle on it; the same call then names a state variable instead:
+# State noise (set_state_noise) is available here too, set per state variable of the latent
+# state:
 # subnet1.set_state_noise('z0', sigma=0.01)
 
 # Monitors for the subnetwork.
@@ -178,9 +178,8 @@ subnet2.connect(weights=w2a, source='e', target='e')
 
 # State noise. sigma is a diffusion coefficient ([state] * ms^-1/2), so the noise accumulated
 # over a fixed interval of simulated time does not change when dt changes.
-# Naming a port here is only a handle on the state variable it feeds additively -- this is not
-# input noise, and the post-synaptic transformation does not apply to it. Only ports that enter
-# their state equation additively can be named this way.
+# The name is a state variable, never an input port: 'e' below is the state variable e, not
+# the port of the same name.
 # Input noise (set_input_noise) is not available for continuous-time models.
 subnet2.set_state_noise('e', sigma=0.1)
 

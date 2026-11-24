@@ -24,9 +24,8 @@ class WilsonCowan(ContinuousModel):
 
     with S(v) = 1 / (1 + exp(-a (v - thr))) - 1 / (1 + exp(a thr)).
 
-    The input is additive, rather than inside the sigmoid as in the original, so that the ports
-    `e` and `i` are handles on the diagonal of Sigma (modeling.md, §Summary of the noise
-    handling), which the usage sketch relies on. `u` is in units of rate per ms.
+    The input is additive, rather than inside the sigmoid as in the original. `u` is in units of
+    rate per ms.
 
     The defaults are the limit-cycle regime of the original paper, with tau in ms.
     """
@@ -34,7 +33,6 @@ class WilsonCowan(ContinuousModel):
     state_vars = ("e", "i")
     input_ports = ("e", "i")
     output_ports = ("e", "i")
-    additive_ports = {"e": "e", "i": "i"}  # noqa: RUF012 -- read-only by convention
     param_spec = {  # noqa: RUF012
         "tau_e": ParamSpec(10.0, "ms", _POSITIVE),
         "tau_i": ParamSpec(10.0, "ms", _POSITIVE),

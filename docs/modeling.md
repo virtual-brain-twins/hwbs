@@ -132,14 +132,14 @@ There are two distinct noise terms. They are not interchangeable and they do not
 
 The reasoning behind the asymmetry is the following. The continuous-time SDE formalism gives no meaning to a non-linear function of white noise, and an input port is in general consumed non-linearly — first by $h^m_{post}$, and then by $f$ itself. Only in the special case where $h^m_{post}$ is affine and the port enters its state equation additively does input noise reduce to state noise; rather than carve out that exception, continuous-time noise is always written where it is well defined, in the state equation. Discrete-time models have no such difficulty: $F(x, \theta, I + \sigma^{in} \eta^{in})$ is a well-defined random variable for any $F$. They are also the case where input noise is the more useful of the two, since a trained RNN's individual states have no clear interpretation, unlike the inputs on which it was trained.
 
-**Addressing.** In the technical description both are set per named port:
+**Addressing.** Each noise term is indexed by what it acts on: state noise by state variable, input noise by input port.
 
 ```python
-subnet.set_state_noise('e', sigma=...)      # any model
-subnet.set_input_noise('iL4E', sigma=...)   # discrete-time models only
+subnet.set_state_noise('e', sigma=...)      # a state variable; any model
+subnet.set_input_noise('iL4E', sigma=...)   # an input port; discrete-time models only
 ```
 
-`set_state_noise` names an *input port* only as a convenient handle on a state variable: it sets the corresponding diagonal entry of $\Sigma_i$ for the state equation that port feeds additively, and the port must therefore satisfy the additive special case above. It is not input noise; in particular $h^m_{post}$ does not apply to it. For models whose state variables are not exposed as additive input ports — a trained model with a latent state — the same call names a *state variable* instead: the name is read as a port where the model has one, and as a state variable otherwise.
+`set_state_noise` sets the diagonal entry of $\Sigma_i$ for the named state variable. It never names an input port, even one named like a state variable, so a model may name its ports freely.
 
 Finally, for discrete-time models $F$ itself can be probabilistic, which is a third source of stochasticity, internal to the model and not configured here.
 

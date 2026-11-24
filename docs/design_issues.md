@@ -7,7 +7,7 @@ document, so it needs the user's decision first.
 
 | # | Issue | Status |
 | --- | --- | --- |
-| 1 | [`set_state_noise` reads a name as an input port first](#1-set_state_noise-reads-a-name-as-an-input-port-first) | Deferred |
+| 1 | [`set_state_noise` reads a name as an input port first](#1-set_state_noise-reads-a-name-as-an-input-port-first) | Done: option A |
 | 2 | [No public way to compile a simulation before running it](#2-no-public-way-to-compile-a-simulation-before-running-it) | Deferred |
 | 3 | [Per-step cost on CPU: delayed coupling and noise draws](#3-per-step-cost-on-cpu-delayed-coupling-and-noise-draws) | Noise: done. Coupling: deferred |
 | 4 | [Coloured input noise needs an auxiliary subnetwork](#4-coloured-input-noise-needs-an-auxiliary-subnetwork) | Deferred |
@@ -16,8 +16,10 @@ document, so it needs the user's decision first.
 
 ## 1. `set_state_noise` reads a name as an input port first
 
-**Status:** deferred, pending more use cases. Raised 2026-10-26, while writing
+**Status:** done, option A (see *Resolution* below). Raised 2026-10-26, while writing
 [examples/03_reduced_wong_wang.ipynb](examples/03_reduced_wong_wang.ipynb).
+
+The rest of this entry describes the state before the change.
 
 ### What was found
 
@@ -112,6 +114,30 @@ ports freely, and example 03 could go back to an input port named `S`.
   the `state_noise` names given to `simulate(parameters=...)`.
 - Tests on addressing state noise through a port.
 - Example 03: rename the input port back to `S` and drop the explanation.
+
+### Resolution
+
+Decided 2026-11-24: option A, with Σ kept diagonal. What is lost was weighed first: only port
+names as aliases of state variables (every library model's port had the name of the state it
+fed), and the declaration that a port enters `f` as a plain `+ u`.
+
+What changed:
+
+- **Addressing** ([noise.py](../src/hwbs/noise.py)): `set_state_noise(name)` and
+  `simulate(parameters={...: {'state_noise': ...}})` take a state variable and nothing else; any
+  other name is a `PortError` listing the state variables.
+- **Models**: `additive_ports` is gone from both protocols, from `validate_model`, and from
+  `WilsonCowan`, `Linear` and `TrainedModel`. `TrainedModel` no longer rejects an input named
+  like a state variable, since that name is no longer ambiguous.
+- **Documents**: `modeling.md` *Addressing*, the two comments in `usage_sketch.py`, design.md
+  §4.1, §4.5 and its vocabulary, and the `additive_ports` row and the name-clash rule of
+  trained_model_format.md §10.
+- **Tests**: the `additive_ports` validation cases and the port-route tests are gone. A port
+  named like a state variable now leaves that variable reachable, in `test_noise.py` and for a
+  trained model. The check that `WilsonCowan` and `Linear` take their input as a plain `+ u`
+  stays, without the declaration.
+- **Examples**: `additive_ports` is dropped from the models of examples 01–04, and example 03's
+  input port is named `S` again.
 
 ---
 

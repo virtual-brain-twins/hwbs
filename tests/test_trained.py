@@ -20,7 +20,7 @@ import pytest
 
 import hwbs
 from hwbs import monitors, noise
-from hwbs.errors import ConfigurationError, ParameterRangeWarning
+from hwbs.errors import ConfigurationError, ParameterRangeWarning, PortError
 from hwbs.models import RSSM, DeterministicRNN, ParamSpec, WilsonCowan
 from hwbs.models.ann import MLP, Column, Scaling, cells, load
 
@@ -111,7 +111,6 @@ class TestInterface:
         p = meta["parameters"][0]
         assert model.param_spec["p"] == ParamSpec(default=None, range=(p["min"], p["max"]))
         assert list(model.param_spec) == ["p", "q"]
-        assert model.additive_ports == {}
         assert (model.stochastic, model.n_eps) == (False, 0)
         assert model.provenance["producer"].startswith("ndsr ")
 
@@ -179,7 +178,7 @@ class TestInterface:
             load(DATA / "rssm_gru.npz"), name="cortex", size=2, parameters={"p": 0.5, "q": 0.5}
         )
         subnet.set_state_noise("s0", sigma=0.01)
-        with pytest.raises(ConfigurationError, match="does not enter its state equation"):
+        with pytest.raises(PortError, match="'stim' is not a state variable"):
             subnet.set_state_noise("stim", sigma=0.01)
 
     def test_mixed_transforms_keep_a_finite_gradient(self):
@@ -394,7 +393,6 @@ class TestParts:
                 {"observable_transform": ["exp", "log"]},
                 r"unknown observable transform\(s\) \['log'\]",
             ),
-            ({"inputs": ["x0"]}, r"input\(s\) \['x0'\] are named like state variables"),
             ({"cell": "gru"}, "the cell is a str; expected a ResidualMLP, LPV or GRU"),
             (
                 {"observation": MLP([(np.ones((2, 2)), np.zeros(2))]), "readout": [0, 4]},
@@ -724,10 +722,16 @@ class TestValidation:
             build(meta, arrays)
 
     def test_an_input_named_like_a_state_variable(self):
+        """Allowed: state noise is set per state variable, and input noise per port."""
         meta, arrays = raw("residual_mlp")
         meta["inputs"][0]["name"] = "x1"
-        with pytest.raises(ConfigurationError, match=r"input\(s\) \['x1'\] are named like state"):
-            build(meta, arrays)
+        subnet = hwbs.Subnetwork(
+            build(meta, arrays), name="m", size=2, parameters={"p": 0.5, "q": 0.5}
+        )
+        subnet.set_state_noise("x1", sigma=0.01)
+        subnet.set_input_noise("x1", sigma=0.02)
+        assert set(subnet.state_noise) == {"x1"}
+        assert set(subnet.input_noise) == {"x1"}
 
     def test_errors_name_the_file(self, tmp_path):
         meta, arrays = raw("lpv")

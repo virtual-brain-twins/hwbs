@@ -247,9 +247,8 @@ class Subnetwork:
     def set_state_noise(self, name: str, *, sigma: ArrayLike) -> None:
         """Set one diagonal entry of the state-noise diffusion coefficient Sigma.
 
-        `name` is an input port that enters its state equation additively -- a handle on the
-        state variable it feeds, not input noise, so h_post does not apply -- or else a state
-        variable. `sigma` is in [state] * ms^-1/2, so the noise accumulated over a fixed interval
+        `name` is a state variable, never an input port, even one of the same name.
+        `sigma` is in [state] * ms^-1/2, so the noise accumulated over a fixed interval
         does not depend on dt; a scalar broadcasts over nodes, a `(size,)` array gives it per
         node. Noise needs a stochastic method, unless the model is a discrete-time one.
         """

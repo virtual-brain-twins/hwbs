@@ -33,25 +33,14 @@ MAX_BLOCK_NORMALS = 1 << 22  # the most a block may hold: 32 MB at float64
 
 
 def state_variable(model: ContinuousModel | DiscreteModel, name: str, where: str) -> str:
-    """The state variable a `set_state_noise` handle names.
-
-    A name is read as an input port where the model has one by that name -- a handle on the
-    state variable the port feeds additively -- and as a state variable otherwise, which is
-    what lets a model with a latent state address its noise at all.
-    """
-    if name in model.input_ports:
-        if name not in model.additive_ports:
-            raise ConfigurationError(
-                f"{where}: input port '{name}' does not enter its state equation additively, so "
-                "it is no handle on state noise; name a state variable instead"
-            )
-        return model.additive_ports[name]
-    if name in model.state_vars:
-        return name
-    raise PortError(
-        f"{where}: '{name}' is neither an input port {list(model.input_ports)} nor a state "
-        f"variable {list(model.state_vars)}"
-    )
+    """The state variable `name` names, for state noise: never an input port, even one of the
+    same name, since input noise is another quantity (modeling.md)."""
+    if name not in model.state_vars:
+        raise PortError(
+            f"{where}: '{name}' is not a state variable {list(model.state_vars)}; state noise "
+            "is set per state variable"
+        )
+    return name
 
 
 def amplitude(sigma: ArrayLike, size: int, where: str) -> np.ndarray:

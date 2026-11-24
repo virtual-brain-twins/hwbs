@@ -379,7 +379,6 @@ are a `DiscreteModel` (`design.md` §4.1):
 | `dt` | `Model.dt`, intrinsic and read-only |
 | state, `deterministic_rnn` | `state_vars` `x0, …, x{d_x-1}` |
 | state, `rssm` | `state_vars` `h0, …`, then `c0, …` for LSTM, then `s0, …` |
-| — | `additive_ports` is empty: the state is latent |
 | `deterministic_rnn` | `stochastic=False` |
 | `rssm` | `stochastic=True`. `step` takes the step's $d_s$ normals $\varepsilon$ as an argument, and hwbs draws them in blocks with the rest of the noise (`design.md` §4.5). `from_file(..., sample=False)` sets $\varepsilon = 0$, making the model deterministic |
 
@@ -388,10 +387,6 @@ reject the other. `hwbs.models.ann.load(path)` dispatches on `model`. The cell i
 the model, not a model class of its own: every cell of §5.3 is a class in
 `hwbs.models.ann.cells`, shared by both model types. Scaling happens inside `step` and `observe`, so ports, $\theta$ and the input-noise
 amplitude $\sigma^{in}$ are all in physical units, as `modeling.md` requires.
-
-hwbs also rejects a file in which an input name equals one of the generated state variable
-names. `set_state_noise` reads a name as an input port where the model has one, and as a state
-variable otherwise, so such a name would be ambiguous.
 
 ## 11. Not in version 1
 

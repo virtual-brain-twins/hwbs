@@ -21,7 +21,6 @@ class _Discrete(hwbs.DiscreteModel):
     input_ports = ("u",)
     output_ports = ("y",)
     param_spec = {}  # noqa: RUF012
-    additive_ports = {}  # noqa: RUF012
     dt = 20.0
 
     def step(self, x, theta, u, key):

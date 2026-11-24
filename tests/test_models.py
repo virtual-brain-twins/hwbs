@@ -16,7 +16,6 @@ class _Minimal(ContinuousModel):
     input_ports = ("a", "drive")
     output_ports = ("a",)
     param_spec = {}  # noqa: RUF012
-    additive_ports = {"a": "a", "drive": "b"}  # noqa: RUF012
 
     def dfun(self, x, theta, u):
         return -x
@@ -42,8 +41,6 @@ class TestDeclarations:
         wc = WilsonCowan()
         assert wc.input_ports == ("e", "i")
         assert wc.output_ports == ("e", "i")
-        # The sketch names port 'e' as a handle for state noise, so it must be additive.
-        assert wc.additive_ports["e"] == "e"
 
     def test_param_spec_defaults(self):
         spec = ParamSpec()
@@ -66,9 +63,6 @@ class TestValidation:
         [
             ({"state_vars": ()}, "no state variables"),
             ({"input_ports": ("a", "a")}, r"repeats input_ports \['a'\]"),
-            ({"additive_ports": {"x": "a"}}, "additive port 'x' is not one of its input ports"),
-            ({"additive_ports": {"drive": "z"}}, "feeds 'z', which is not one of its state"),
-            ({"additive_ports": {"a": "b"}}, "noise handle by that name would be ambiguous"),
             ({"param_spec": {"k": 1.0}}, r"param_spec\['k'\] is not a ParamSpec"),
         ],
     )
@@ -114,17 +108,17 @@ class TestLinear:
 
 
 class TestInputsAreAdditive:
-    """`additive_ports` is a claim about f; check it: f(x, u) - f(x, 0) is u on those rows."""
+    """Both docstrings claim a plain `+ u`, each port feeding its namesake: f(x, u) - f(x, 0) is
+    u."""
 
     @pytest.mark.parametrize("model", [WilsonCowan(), Linear(np.eye(2) - 1.0)])
-    def test_additive_ports(self, model, rng, rtol):
+    def test_inputs_are_additive(self, model, rng, rtol):
+        assert model.input_ports == model.state_vars
         theta = _theta(model)
         x = jnp.asarray(rng.uniform(0, 0.5, size=model.n_state))
         u = jnp.asarray(rng.normal(size=model.n_input_ports))
         delta = model.dfun(x, theta, u) - model.dfun(x, theta, jnp.zeros_like(u))
-        for port, var in model.additive_ports.items():
-            m, s = model.input_ports.index(port), model.state_vars.index(var)
-            np.testing.assert_allclose(delta[s], u[m], rtol=rtol, atol=rtol)
+        np.testing.assert_allclose(delta, u, rtol=rtol, atol=rtol)
 
 
 class TestWilsonCowan:
