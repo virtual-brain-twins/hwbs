@@ -8,3 +8,16 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Docs build
+site/
+
+# Personal, not shared: a local devcontainer setup, scratch notebooks, agent notes
+.devcontainer/local/
+local/
+CLAUDE.local.md

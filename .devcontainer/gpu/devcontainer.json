@@ -1,0 +1,19 @@
+{
+  "name": "hwbs (CUDA)",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "features": {
+    "ghcr.io/va-h/devcontainers-features/uv:1": {}
+  },
+  "hostRequirements": { "gpu": true },
+  "runArgs": ["--gpus", "all"],
+  "containerEnv": { "NVIDIA_DRIVER_CAPABILITIES": "compute,utility" },
+  "postCreateCommand": "uv sync --extra cuda --all-groups",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-python.python", "ms-toolsai.jupyter"],
+      "settings": {
+        "python.defaultInterpreterPath": "${containerWorkspaceFolder}/.venv/bin/python"
+      }
+    }
+  }
+}

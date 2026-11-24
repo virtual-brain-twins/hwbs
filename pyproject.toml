@@ -30,7 +30,14 @@ dev = [
     "ruff>=0.9",
     "pyright>=1.1.390",
 ]
-examples = [
+docs = [
+    "ipykernel>=7.4.0",
+    "matplotlib>=3.11.2",
+    "mkdocs-jupyter>=0.27.0",
+    "mkdocs-material>=9.8.2",
+    "mkdocstrings[python]>=1.0.8",
+]
+validation = [
     "ipykernel>=7.4.0",
     "matplotlib>=3.11.2",
     "tvb-data>=3.0.0",
@@ -68,4 +75,4 @@ venvPath = "."
 venv = ".venv"
 
 [tool.uv.sources]
-tvb-library = { path = "../tvb-root/tvb_library", editable = true }
+tvb-library = { git = "https://github.com/sipv/tvb-root", subdirectory = "tvb_library", rev = "c7f6d0774140fc8ff6d2e41dc39668a7dc61e1be" }

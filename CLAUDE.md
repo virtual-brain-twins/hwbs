@@ -145,7 +145,7 @@ What is not built is rejected explicitly (`NotImplementedError`) rather than abs
 traced sparsity pattern (a `vmap` over connectomes).
 All stages of [design.md §7](docs/design.md) are implemented.
 
-**Next: reproducing wbs's `WholeBrainModel.ipynb`.** A one-off converter in wbs writes its legacy
-trained model to the format; hwbs is checked against `WBM.simulate` without noise over a short
-horizon, then the notebook is redone as `docs/examples/05_…`, with the OU input noise as an
+wbs's `WholeBrainModel.ipynb` is reproduced as `local/examples/05_wbs_whole_brain_model.ipynb` (local only, not in git):
+wbs's `scripts/convert_to_hwbs.py` writes its legacy model to the format, with `WBM.simulate`
+runs to check against (round-off without noise; statistics with), and the OU input noise is an
 auxiliary subnetwork ([design_issues.md](docs/design_issues.md) §4).
