@@ -1,5 +1,4 @@
-"""The BOLD monitor: Balloon-Windkessel haemodynamics driven by the reduced observables
-(design.md §4.6).
+"""The BOLD monitor: Balloon-Windkessel haemodynamics driven by the reduced observables.
 
 Per node and channel, the reduced observable `u` drives a vasodilatory signal `s`, blood inflow
 `f`, venous volume `v` and deoxyhaemoglobin content `q` (Friston et al. 2000, with the log-space

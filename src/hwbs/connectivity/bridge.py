@@ -1,4 +1,4 @@
-"""Bridges: how a delayed read lands on the source's own grid (design.md §4.4).
+"""Bridges: how a delayed read lands on the source's own grid.
 
 A reader at tick `n` wants the source at `n - tau`, which in the source's own samples is
 `q = (n - tau) / m`. The source's newest sample is `ceil(n / m)`: a slower source has already

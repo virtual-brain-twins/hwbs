@@ -1,6 +1,5 @@
-"""Several subnetworks at a common rate: `Network.connect`, and the two assertions that pin it
-(design.md §6) -- zero-delay coupling has no lag, and the subnetwork list's order changes
-nothing."""
+"""Several subnetworks at a common rate: `Network.connect`, and the two assertions that pin it:
+zero-delay coupling has no lag, and the subnetwork list's order changes nothing."""
 
 import jax
 import numpy as np
@@ -29,7 +28,7 @@ class TestSplitEqualsMerged:
     their links as intra-connections, for every stepper. Intra and inter connections are one
     mechanism and `u` is frozen per step either way, so a difference beyond round-off is an
     off-by-one in the history read. Round-off and not bitwise: splitting changes the summation
-    order of the coupling (design.md §6).
+    order of the coupling.
     """
 
     N_A, N_B = 4, 3
@@ -101,7 +100,7 @@ class TestSplitEqualsMerged:
 
 class TestCouplingCostsTheOrder:
     """The frozen input costs a multi-stage stepper its order, and a link between subnetworks
-    no more and no less than the same link within one (design.md §5). An accuracy measurement,
+    no more and no less than the same link within one. An accuracy measurement,
     against the matrix exponential, whose coupling is re-evaluated at every stage."""
 
     W = np.array([[0.0, 0.8, -0.3], [-0.6, 0.0, 0.4], [0.5, 0.5, 0.0]])
@@ -202,7 +201,7 @@ INIT = {
 
 class TestOrderIndependence:
     """Permuting the subnetwork list changes nothing, bitwise -- with noise on, which is what
-    tests the name-sorted key derivation (design.md §4.5)."""
+    tests the name-sorted key derivation."""
 
     def test_permuting_the_list_changes_nothing(self):
         results = [three_subnetworks(order).simulate(init=INIT, T=10.0, key=4) for order in ORDERS]
@@ -233,7 +232,7 @@ class TestOrderIndependence:
 
 
 class TestContinuation:
-    """Chained runs and warm-up across several subnetworks, noise included (design.md §6)."""
+    """Chained runs and warm-up across several subnetworks, noise included."""
 
     def test_chained_runs_equal_one_long_run(self):
         net = three_subnetworks(ORDERS[0])

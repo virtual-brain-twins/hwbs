@@ -1,4 +1,4 @@
-"""The compiled plan (static) and parameters (dynamic), design.md §2.
+"""The compiled plan (static) and parameters (dynamic).
 
 `Plan` and everything in it is a static argument to the jitted runtime: frozen, hashable, and
 holding no arrays. What sorts a quantity into it is what `jit` must specialize on. `Params` is
@@ -91,8 +91,8 @@ class ConnectionPlan:
 
 @dataclass(frozen=True)
 class DerivedPlan:
-    """A signal derived from a subnetwork's history, the buffer connections read (design.md
-    §4.8): one scalar per node, reduced by a `pi^c_src` once per source step rather than at
+    """A signal derived from a subnetwork's history, the buffer connections read:
+    one scalar per node, reduced by a `pi^c_src` once per source step rather than at
     every read, and for a `mean` bridge averaged over its window too -- sample `s` is
     `pi(mean of the history's samples s - n_w + 1 .. s)`. Connections that agree on both share
     it."""
@@ -157,7 +157,7 @@ class NetworkPlan:
     superstep: int  # L, in base ticks
     subnets: tuple[SubnetPlan, ...]  # in declaration order, which is the order of `Result`
     connections: tuple[ConnectionPlan, ...]
-    # Supersteps whose noise is drawn at once (design.md §4.5); it changes speed, not results.
+    # Supersteps whose noise is drawn at once; it changes speed, not results.
     noise_block: int = 1
 
     @property
@@ -181,7 +181,7 @@ class Plan:
     """A plan completed with a run length and a warm-up length.
 
     Warm-up and recording are separate scans, compiled separately, so that changing the
-    warm-up alone does not recompile the recording (design.md §4.7).
+    warm-up alone does not recompile the recording.
     """
 
     network: NetworkPlan
@@ -205,14 +205,14 @@ class SubnetParams:
 @dataclass(frozen=True)
 class ConnectionParams:
     """W^c and D^c. The delays are dynamic: everything derived from them is computed in the
-    prologue, so sweeping them recompiles nothing (design.md §4.4)."""
+    prologue, so sweeping them recompiles nothing."""
 
     weights: Array  # (n_tgt, n_src), or (n_tgt, K) for a sparse connection, zero in the padding
     delays: Array | None  # tau in base ticks, laid out as the weights; with delays=
     lengths: Array | None  # mm, laid out as the weights; with lengths=
     velocity: Array | None  # mm/ms, scalar; with lengths=
     # The source node of each slot, (n_tgt, K), for a sparse connection: the pattern is
-    # dynamic, only its width is not (design.md §4.8). None for a dense one.
+    # dynamic, only its width is not. None for a dense one.
     cols: Array | None = None
 
 

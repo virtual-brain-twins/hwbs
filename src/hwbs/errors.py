@@ -18,4 +18,4 @@ class ParameterRangeWarning(UserWarning):
 
 
 class PaddingWarning(UserWarning):
-    """A sparse connection's fan-in layout holds many more slots than edges (design.md §4.8)."""
+    """A sparse connection's fan-in layout holds many more slots than edges."""

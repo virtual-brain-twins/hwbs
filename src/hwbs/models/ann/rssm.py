@@ -10,9 +10,8 @@ as state variables. One step is
     s' = mean + exp(logvar / 2) eps                 eps the step's d_s standard normals
 
 and the observation function is `y = T(mu + sd o)`, with `o` the first half of
-`MLP_decoder([h, s])`. The normals `eps` are drawn by the loop with the rest of the noise
-(design.md §4.5); `sample=False` declares the model deterministic, so it is given none and `s'`
-is the prior mean.
+`MLP_decoder([h, s])`. The normals `eps` are drawn by the loop with the rest of the noise;
+`sample=False` declares the model deterministic, so it is given none and `s'` is the prior mean.
 """
 
 from collections.abc import Mapping, Sequence

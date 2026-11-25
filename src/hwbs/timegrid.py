@@ -1,8 +1,8 @@
 """The time grid: milliseconds as exact fractions, base ticks and their multiples.
 
 Every time the user supplies is converted here, once, to an exact `Fraction`, so that whether
-one time is a multiple of another is decided exactly rather than within a tolerance (design.md
-§5). A float is read as the decimal it looks like: `0.1` is `1/10`, not the binary
+one time is a multiple of another is decided exactly rather than within a tolerance. A float
+is read as the decimal it looks like: `0.1` is `1/10`, not the binary
 `0.1000000000000000055...`, against which `0.3` would fail to be a multiple.
 """
 

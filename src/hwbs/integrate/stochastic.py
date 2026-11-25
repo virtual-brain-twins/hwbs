@@ -44,7 +44,7 @@ def heun_stochastic(
     """Stochastic Heun: predictor and corrector share one increment, made once per step.
 
     A second increment for the corrector would make the two stages see different Brownian
-    paths, and the scheme would lose its order silently (design.md §4.5).
+    paths, and the scheme would lose its order silently.
     """
     k1 = dfun(x, theta, u_of(0.0))
     if sigma is None:

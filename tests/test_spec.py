@@ -97,7 +97,7 @@ class TestSubnetwork:
 
 
 class TestSetMonitors:
-    def test_usage_sketch(self):
+    def test_two_monitors(self):
         subnet = _wc()
         subnet.set_monitors(monitors.Raw(["e", "i"]), monitors.Raw(["e", "i"], reduce_ports="mean"))
         assert subnet.n_monitors == 2

@@ -1,5 +1,5 @@
 """Discrete-time models end to end: the recursion, coupling across formalisms and rates, the
-three noise sources of a discrete subnetwork, and the bitwise contracts (design.md §4.5, §6)."""
+three noise sources of a discrete subnetwork, and the bitwise contracts."""
 
 import math
 

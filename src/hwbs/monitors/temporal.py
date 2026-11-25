@@ -1,4 +1,4 @@
-"""Temporal monitors (design.md §4.6): `Raw`, `Subsample` and `TemporalAverage`, which differ
+"""Temporal monitors: `Raw`, `Subsample` and `TemporalAverage`, which differ
 only in their defaults (`dt = window = Delta`; `window = Delta` at a coarser `dt`; `window = dt`),
 and the averaging every monitor shares.
 

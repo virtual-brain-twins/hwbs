@@ -1,4 +1,4 @@
-"""Subnetworks at different rates: the superstep schedule and the bridges (design.md §4.4, §5).
+"""Subnetworks at different rates: the superstep schedule and the bridges.
 
 The bridges are pinned by a probe: a source with a known trajectory, read by a target that does
 nothing but integrate its input, `dx/dt = u`. Each Euler increment of the target is then the
@@ -88,7 +88,7 @@ class TestBridges:
             ("linear", 1.25),
             ("mean", 0.0),
             ("mean", 0.7),
-            # Delays of at least one source step, which rounding up needs here (design.md §4.4).
+            # Delays of at least one source step, which rounding up needs here.
             ("ceil", 0.5),
             ("ceil", 0.7),
             ("nearest", 0.5),
@@ -184,7 +184,7 @@ class TestBridges:
 
 class TestCausality:
     """`ceil` and `nearest` must not read a source sample from after the reading step; the
-    combination that would is rejected at configure (design.md §4.4)."""
+    combination that would is rejected at configure."""
 
     @pytest.mark.parametrize(
         ("bridge", "tau"),
@@ -454,7 +454,7 @@ def _outputs(res):
 
 
 class TestMultiRateNetwork:
-    """The bitwise assertions of design.md §6, across rates and through every bridge."""
+    """The bitwise equalities, across rates and through every bridge."""
 
     def test_permuting_the_list_changes_nothing(self):
         results = [three_rates(order).simulate(init=INIT, T=6.0, key=4) for order in ORDERS]
@@ -505,7 +505,7 @@ class TestMultiRateNetwork:
 @pytest.mark.x64
 class TestConvergence:
     """A linear system split across two rates converges to its matrix exponential, at first
-    order: the frozen coupling of §5, and, reading the fast half from the slow one, the
+    order: the frozen coupling, and, reading the fast half from the slow one, the
     left-endpoint error of the known limitation -- both O(dt)."""
 
     @pytest.mark.parametrize(

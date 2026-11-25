@@ -825,8 +825,8 @@ class TestNetwork:
         np.testing.assert_allclose(swept[1], cost(0.5), rtol=1e-5)
         assert swept[0] != swept[1]
 
-    def test_usage_sketch(self):
-        """The network of docs/usage_sketch.py, around a trained RSSM: delays, h_post, input and
+    def test_a_full_network_around_an_rssm(self):
+        """A trained RSSM in a network that uses most features: delays, h_post, input and
         state noise, BOLD, a faster Wilson-Cowan subnetwork both ways, and warm-up."""
         model = RSSM.from_file(DATA / "rssm_gru.npz")
         n1, n2 = 10, 2

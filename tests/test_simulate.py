@@ -224,8 +224,8 @@ class TestContinuation:
 
 class TestCompilation:
     def test_same_T_reuses_the_compiled_run_across_warmups(self):
-        """The usage sketch's last call: a continuation at the same T, without warm-up, reuses
-        the compilation of the warmed-up run."""
+        """A continuation at the same T, without warm-up, reuses the compilation of the
+        warmed-up run."""
         net = linear_network(dt=0.2)
         res = net.simulate(init={"lin": X0}, T=7.0, warmup=1.0)
         compiled = loop.record._cache_size()  # pyright: ignore[reportAttributeAccessIssue]

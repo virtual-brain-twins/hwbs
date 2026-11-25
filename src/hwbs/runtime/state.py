@@ -1,4 +1,4 @@
-"""SimState and initial conditions (design.md §4.7)."""
+"""SimState and initial conditions."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -36,7 +36,7 @@ class SubnetState:
     # Per monitor, its ring of newest samples and the state of its transform, if any.
     monitors: tuple[MonitorState, ...]
     # The subnetwork's PRNG key, None for one that does not draw. It stays as it is over a run:
-    # the noise of a step derives from it and the step's index (design.md §4.5), which is what
+    # the noise of a step derives from it and the step's index, which is what
     # makes chained runs and warm-up continue the stream.
     key: Key | None
 
@@ -71,7 +71,7 @@ def initial_state(
     The past is derived unless given: the system is taken to have rested at the initial state,
     so the history holds its observable, repeated. `history` replaces that for the subnetworks
     it names (see `explicit_history`). The monitor rings always start from the repeated initial
-    observable. Each subnetwork that draws gets its key from the root `key` (design.md §4.5).
+    observable. Each subnetwork that draws gets its key from the root `key`.
     """
     if not isinstance(init, Mapping):
         raise ConfigurationError(

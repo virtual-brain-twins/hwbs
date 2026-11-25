@@ -1,4 +1,4 @@
-"""Edge-list connectivity: canonicalization, the fan-in layout, padding (design.md §4.8).
+"""Edge-list connectivity: canonicalization, the fan-in layout, padding.
 
 A sparse `W^c` is held on the host as its **edges** in canonical order -- by target row, then by
 source column, duplicates summed, nothing pruned -- which is the order of a canonical CSR

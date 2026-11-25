@@ -56,7 +56,7 @@ class TestDeclarations:
         model = _Minimal()
         assert (model.n_state, model.n_input_ports, model.n_output_ports) == (2, 2, 1)
 
-    def test_usage_sketch_ports(self):
+    def test_ports(self):
         wc = WilsonCowan()
         assert wc.input_ports == ("e", "i")
         assert wc.output_ports == ("e", "i")

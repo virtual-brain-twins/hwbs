@@ -1,6 +1,6 @@
 """`simulate(parameters=...)`, and through it the JAX contracts: overrides equal the spec they
 stand for, bitwise; sweeps are one compilation and one vmap; gradients reach weights,
-parameters, noise amplitudes and -- through `linear` -- conduction velocity (design.md §2, §6)."""
+parameters, noise amplitudes and -- through `linear` -- conduction velocity."""
 
 from typing import Any
 

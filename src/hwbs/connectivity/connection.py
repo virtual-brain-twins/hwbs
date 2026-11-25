@@ -1,4 +1,4 @@
-"""The Connection spec: one coupling c (design.md §4.3).
+"""The Connection spec: one coupling c.
 
 Everything a single connection can check about itself is checked here, when it is declared:
 port names, matrix shapes, the delay specification against its bound. What needs the whole
@@ -34,7 +34,7 @@ class Connection:
     `lengths=` (mm) with a `velocity=` (mm/ms). `max_delay=` (or, with lengths, `min_velocity=`)
     bounds them, and so sizes the history; it defaults to the largest delay given.
 
-    `weights=` may be a scipy sparse matrix (design.md §4.8): its stored entries, explicit zeros
+    `weights=` may be a scipy sparse matrix: its stored entries, explicit zeros
     included, are the edges, and `lengths=` / `delays=` -- dense, or sparse storing at least those
     edges -- are read on them alone. `max_fan_in=` bounds the edges arriving at any one target
     node, the width of the layout; it defaults to the widest row of the pattern given.

@@ -58,7 +58,7 @@ markers = [
 [tool.ruff]
 line-length = 100
 src = ["src", "tests"]
-# usage_sketch.py is a normative API sketch, not runnable code: undefined names are the point.
+# The notebooks in docs/ are written to be read, not to the library's lint rules.
 extend-exclude = ["docs"]
 
 [tool.ruff.lint]

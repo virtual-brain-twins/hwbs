@@ -1,4 +1,4 @@
-"""`simulate(parameters=...)`: the configured Params with some leaves replaced (design.md §2).
+"""`simulate(parameters=...)`: the configured Params with some leaves replaced.
 
 The overrides are given in user units, under the names the spec uses -- `parameters`,
 `state_noise` and `input_noise` of a subnetwork by name, and `weights`, `delays`, `lengths` and
@@ -7,12 +7,12 @@ the `Params` the runtime takes. Everything not named keeps its configured value.
 
 A sparse connection takes its per-edge quantities edge by edge, `(nnz,)` in the canonical order
 of `connectivity/sparse.py`; a scipy sparse `weights` replaces the pattern, on the host, within
-the fan-in width the layout was compiled for (design.md §4.8).
+the fan-in width the layout was compiled for.
 
 The conversion is written on the leaves with `jnp`, so a leaf may be a tracer: this is the route
 by which `grad`, `vmap` and `jit` reach the parameters. What only a concrete value allows -- the
 bounds, finiteness, the parameter ranges -- is checked when the value is concrete and skipped
-when it is traced, which is when the declared bounds are the only protection (design.md §4.4).
+when it is traced, which is when the declared bounds are the only protection.
 """
 
 from collections.abc import Mapping, Sequence

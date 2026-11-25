@@ -152,7 +152,7 @@ def ordered_connections(
 
     Each target sums its incoming connections in this order: its own intra-connections, then
     those of the network. Neither depends on the order the subnetworks are listed in, so
-    neither does the floating-point sum (design.md §6, order independence).
+    neither does the floating-point sum.
     """
     return [c for s in subnets for c in s._connections] + list(connected)
 
@@ -325,7 +325,7 @@ def _check_causal(
     c: Connection, bridge: str, ms: np.ndarray, ticks: np.ndarray, schedule: Schedule
 ) -> None:
     """`ceil` and `nearest` may round a read up to a source sample after the reader's own tick;
-    reject a delay for which they do, at any phase the target reads at (design.md §4.4)."""
+    reject a delay for which they do, at any phase the target reads at."""
     m_src = schedule.ticks[c.source.name]
     m_tgt = schedule.ticks[c.target.name]
     # Pair by pair on the support, so padding never fails the check.

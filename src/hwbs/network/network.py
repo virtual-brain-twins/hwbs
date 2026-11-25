@@ -218,7 +218,7 @@ class Network:
         final, outputs = loop.record(net, plan.run, params, start)
 
         # A sample is labelled by its window's reference point: the step completing it, less the
-        # lookahead (design.md §4.6).
+        # lookahead.
         series = {
             sp.name: tuple(
                 Series(time=timegrid.grid_times(n, mp.dt, offset=mp.ahead), data=data)

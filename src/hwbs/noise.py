@@ -1,4 +1,4 @@
-"""Noise amplitudes and PRNG keys (design.md §4.5).
+"""Noise amplitudes and PRNG keys.
 
 Sigma is diagonal in v1: one diffusion coefficient per state variable, in
 [state] * ms^-1/2, possibly varying across nodes. It is consumed inside the stepper, which
@@ -33,7 +33,7 @@ from hwbs.typing import Array, ArrayLike, Key
 # The root key when `simulate()` is given none: runs are reproducible unless asked otherwise.
 DEFAULT_SEED = 0
 
-# Noise is drawn for a block of supersteps at once (design.md §4.5): one draw per step is a few
+# Noise is drawn for a block of supersteps at once: one draw per step is a few
 # small operations whose fixed cost dominates a small network's step. None of these constants
 # changes a result, since the noise of a step is a function of its key and its index alone;
 # they only set speed and memory. Measured on CPU and GPU, with 20 to 20000 normals per step:

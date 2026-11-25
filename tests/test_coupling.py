@@ -2,7 +2,7 @@
 
 References here are either a NumPy recursion doing the same arithmetic as the simulator -- for
 checks that hold to round-off -- or an analytic / high-accuracy solution, for accuracy
-measurements (design.md §6).
+measurements.
 """
 
 from dataclasses import dataclass, replace
@@ -186,7 +186,7 @@ class TestInstantaneousCoupling:
     @pytest.mark.x64
     def test_costs_heun_its_order(self):
         """Measured against the matrix exponential of the whole system, whose coupling is
-        re-evaluated at every stage: heun drops to first order (design.md §5)."""
+        re-evaluated at every stage: heun drops to first order."""
         M = np.diag(self.gamma) + self.W
         dts = np.array([0.04, 0.02, 0.01, 0.005])
         errors = []

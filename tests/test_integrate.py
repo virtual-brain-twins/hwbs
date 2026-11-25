@@ -1,4 +1,4 @@
-"""Steppers in isolation, against the matrix exponential (design.md §6)."""
+"""Steppers in isolation, against the matrix exponential."""
 
 import jax
 import jax.numpy as jnp
@@ -125,7 +125,7 @@ class TestStochastic:
         """On dx = -k x dt + sigma dB each scheme is a linear recursion x' = a x + b dW, whose
         stationary variance sigma^2 dt b^2 / (1 - a^2) is exact for the scheme. At h = k dt =
         0.2 the two readings of Heun differ by 25%, so this is what pins the increment to being
-        drawn once per step (design.md §4.5)."""
+        drawn once per step."""
         k, sigma, dt = 1.0, 0.7, 0.2
         n_paths, n_steps = 200_000, 80  # a^(2 n_steps) is below 1e-6: stationary
         h = k * dt

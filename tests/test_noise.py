@@ -1,5 +1,5 @@
 """State noise end to end: statistics against the Ornstein-Uhlenbeck process, the PRNG threading,
-and the configuration checks (design.md §4.5, §6)."""
+and the configuration checks."""
 
 import dataclasses
 

@@ -1,4 +1,4 @@
-"""Couplings: h^c_pre, the presynaptic transformation of one connection (design.md §4.3).
+"""Couplings: h^c_pre, the presynaptic transformation of one connection.
 
 `h^m_post` is deliberately not here: it belongs to the input port, not to a connection.
 """

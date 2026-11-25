@@ -1,4 +1,4 @@
-"""Input-port configuration: what a port does with what arrives (design.md §4.2).
+"""Input-port configuration: what a port does with what arrives.
 
 Contributions from every coupling targeting a port are summed, then `h^m_post` is applied once.
 It is configured per subnetwork, so two subnetworks sharing a model may differ.

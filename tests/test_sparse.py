@@ -1,4 +1,4 @@
-"""Sparse connectivity (design.md §4.8): one algorithm with the dense path, not two -- bitwise at
+"""Sparse connectivity: one algorithm with the dense path, not two -- bitwise at
 full density, per edge in the prologue's offsets, and indifferent to how the triples were given;
 round-off against dense on a genuinely sparse pattern and against a wider layout; a horizon and
 a causality check that look only at the support; and patterns and values swapped through

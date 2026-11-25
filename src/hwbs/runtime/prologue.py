@@ -1,5 +1,4 @@
-"""The prologue: Params -> gather offsets and bridge weights, once per call, ahead of the loop
-(design.md §4.4).
+"""The prologue: Params -> gather offsets and bridge weights, once per call, ahead of the loop.
 
 Everything derived from a delay is computed here, from traced `Params`, so the delays stay
 dynamic and the scan body does nothing with them but integer gathers.

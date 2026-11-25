@@ -1,4 +1,4 @@
-"""The Subnetwork spec (design.md §4.2)."""
+"""The Subnetwork spec."""
 
 from collections.abc import Mapping, Sequence
 from fractions import Fraction

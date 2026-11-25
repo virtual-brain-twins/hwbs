@@ -1,4 +1,4 @@
-"""A monitor's `reduce_ports`: the pi^c of a connection, plus `'none'` (design.md §4.6).
+"""A monitor's `reduce_ports`: the pi^c of a connection, plus `'none'`.
 
 The reduction acts across ports, never across nodes.
 """

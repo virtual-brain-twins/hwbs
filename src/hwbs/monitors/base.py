@@ -1,4 +1,4 @@
-"""The monitor base (design.md §4.6).
+"""The monitor base.
 
 A monitor is a pipeline over a subnetwork's observables: reduce over ports, optionally apply a
 stateful transform, average over time, emit. What is declared here is the part every monitor

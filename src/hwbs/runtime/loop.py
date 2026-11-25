@@ -1,4 +1,4 @@
-"""The superstep body and the `lax.scan` drivers (design.md §5).
+"""The superstep body and the `lax.scan` drivers.
 
 Two jitted entry points: `advance` runs the loop and keeps nothing but the state (warm-up);
 `record` runs it with monitors writing into preallocated outputs. Both are built from the same
@@ -10,7 +10,7 @@ than stacked as scan outputs. A monitor's `dt` need not divide the superstep, so
 samples per superstep is not constant, and there is nothing of fixed shape to stack.
 
 The supersteps run in blocks of `plan.noise_block`, each drawing the noise of all its steps at
-once -- state noise, input noise and the normals of a probabilistic F (design.md §4.5). The
+once -- state noise, input noise and the normals of a probabilistic F. The
 noise of a step depends on its key and its index alone, so neither the block size nor where a
 run ends changes any result.
 """
@@ -125,8 +125,7 @@ def _superstep(
             if buffer is not None:
                 buffer = history.write(buffer, sample, y)
                 # What the connections read -- reduced by pi_src, averaged for the `mean`
-                # bridge -- derived once per step here rather than per pair at the read
-                # (design.md §4.4, §4.8).
+                # bridge -- derived once per step here rather than per pair at the read.
                 derived = tuple(
                     history.write(
                         d, sample, history.derive(buffer, sample, dp.window, dp.selection)
@@ -204,7 +203,7 @@ def record(
 ) -> tuple[SimState, Outputs]:
     """Run `run.n_supersteps` supersteps, recording every monitor."""
     # Preallocated and carried rather than stacked as scan outputs: in general a monitor emits
-    # a varying number of samples per superstep (design.md §4.6).
+    # a varying number of samples per superstep.
     outputs: Outputs = {
         sp.name: tuple(
             jnp.zeros((n, sp.size, mp.selection.n_channels), dtype=state.subnets[sp.name].x.dtype)

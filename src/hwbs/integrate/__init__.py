@@ -21,7 +21,7 @@ STEPPERS: Mapping[str, Stepper] = MappingProxyType(
 # The methods that can carry state noise.
 STOCHASTIC = frozenset({"euler_maruyama", "heun_stochastic"})
 
-# A deterministic method given noise is rejected rather than promoted (design.md §4.5); this is
+# A deterministic method given noise is rejected rather than promoted; this is
 # what the error suggests instead.
 STOCHASTIC_COUNTERPART: Mapping[str, str] = MappingProxyType(
     {"euler": "euler_maruyama", "heun": "heun_stochastic"}

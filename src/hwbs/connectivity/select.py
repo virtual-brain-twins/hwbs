@@ -1,11 +1,11 @@
-"""pi^c: a selection of output ports plus a linear reduction across them (design.md §4.3).
+"""pi^c: a selection of output ports plus a linear reduction across them.
 
 Held as port indices plus, unless the ports are kept apart, one coefficient per port -- rather
 than as a dense vector over all output ports -- so that selecting a port is an exact gather
 rather than a multiplication by one that a GPU may carry out at reduced precision.
 
 A connection's pi^c is scalar-valued. A monitor reuses the same machinery with one more option,
-`'none'`, which keeps each port as its own channel (design.md §4.6).
+`'none'`, which keeps each port as its own channel.
 """
 
 from collections.abc import Sequence

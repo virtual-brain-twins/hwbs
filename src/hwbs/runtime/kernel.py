@@ -1,4 +1,4 @@
-"""One subnetwork step (design.md §5, steps 1-5)."""
+"""One subnetwork step: steps 1-5 of the loop in docs/developer.md."""
 
 from collections.abc import Mapping
 
@@ -29,7 +29,7 @@ def step_subnetwork(
     `incoming` is the state every subnetwork firing on this tick reads; `phase` is the tick's
     static position within the superstep. `eta_state`, `eta_input` and `eps` are the step's
     standard normals for state noise, input noise and a probabilistic F, drawn ahead by the loop;
-    each is None where its consumer is absent (design.md §4.5).
+    each is None where its consumer is absent.
     """
     subnet = params.subnets[sp.name]
     theta = subnet.theta
@@ -79,7 +79,7 @@ def _input(
         m_src = plan.subnet(cp.source).ticks
         buffer = incoming[cp.source].derived[cp.buffer]
 
-        # Dense or sparse, one gather over (n_tgt, K) and a sum over K (design.md §4.8).
+        # Dense or sparse, one gather over (n_tgt, K) and a sum over K.
         newest = history.newest_sample(tick, m_src)
         read = offsets[c][phase % m_src]
         src = history.gather(buffer, newest, read.offsets, cols)

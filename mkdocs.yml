@@ -52,13 +52,6 @@ nav:
   - Developer guide: developer.md
   - Changelog: changelog.md
 
-# The design-stage files stay in docs/ until their content has moved (docs/_migration.md).
-exclude_docs: |
-  _migration.md
-  design.md
-  design_issues.md
-  usage_sketch.py
-
 markdown_extensions:
   - admonition
   - tables

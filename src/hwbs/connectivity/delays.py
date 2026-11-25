@@ -1,4 +1,4 @@
-"""Delays: milliseconds to base ticks, and the history horizon they need (design.md §4.4).
+"""Delays: milliseconds to base ticks, and the history horizon they need.
 
 A delay is the one time that stays a float, because it need not land on a grid point. But a
 delay the user *means* to land on one -- `0.07` ms against a `0.01` ms tick -- must, or a floor

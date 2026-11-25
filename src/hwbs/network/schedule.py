@@ -1,4 +1,4 @@
-"""The multi-rate schedule: base tick, steps in base ticks, the superstep (design.md §5).
+"""The multi-rate schedule: base tick, steps in base ticks, the superstep.
 
 Everything here is exact integer or `Fraction` arithmetic on the host. Which subnetwork fires on
 which tick of the superstep is a compile-time constant, so the scan body is straight-line code.

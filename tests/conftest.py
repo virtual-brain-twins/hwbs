@@ -1,7 +1,7 @@
 """Session-wide test configuration.
 
-x64 is enabled for the whole suite: at float32 the convergence measurements of
-docs/design.md §6 report the floating-point floor rather than the order of the method under
+x64 is enabled for the whole suite: at float32 the convergence measurements report the
+floating-point floor rather than the order of the method under
 test. It is switched here and only here — `hwbs` itself never touches the global JAX config,
 and the float32 CI job (HWBS_TEST_X64=0, `-m "not x64"`) exists to keep it that way.
 """

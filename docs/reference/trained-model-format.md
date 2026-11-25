@@ -368,7 +368,7 @@ are and still mean the same. A reader rejects versions it does not know.
 ## 10. How hwbs reads a file
 
 Each model type is a class, named like its `model` string: `DeterministicRNN` and `RSSM`. Both
-are a `DiscreteModel` (`design.md` §4.1):
+are a [`DiscreteModel`](api/models.md#hwbs.DiscreteModel):
 
 | File | hwbs |
 | --- | --- |
@@ -380,7 +380,7 @@ are a `DiscreteModel` (`design.md` §4.1):
 | state, `deterministic_rnn` | `state_vars` `x0, …, x{d_x-1}` |
 | state, `rssm` | `state_vars` `h0, …`, then `c0, …` for LSTM, then `s0, …` |
 | `deterministic_rnn` | `stochastic=False` |
-| `rssm` | `stochastic=True`. `step` takes the step's $d_s$ normals $\varepsilon$ as an argument, and hwbs draws them in blocks with the rest of the noise (`design.md` §4.5). `from_file(..., sample=False)` sets $\varepsilon = 0$, making the model deterministic |
+| `rssm` | `stochastic=True`. `step` takes the step's $d_s$ normals $\varepsilon$ as an argument, and hwbs draws them in blocks with the rest of the noise. `from_file(..., sample=False)` sets $\varepsilon = 0$, making the model deterministic |
 
 `DeterministicRNN.from_file(path)` and `RSSM.from_file(path)` each read their own type and
 reject the other. `hwbs.models.ann.load(path)` dispatches on `model`. The cell is a part of
@@ -398,7 +398,7 @@ amplitude $\sigma^{in}$ are all in physical units, as `modeling.md` requires.
 - **Sampling count observables.** The format describes intensities; exposure is a property of
   the data, not of the model.
 - **Inference networks**, such as encoders and maps to an initial state. In hwbs, warm-up is how a
-  latent state reaches a consistent value (`design.md` §4.7).
+  latent state reaches a consistent value.
 
 ---
 
