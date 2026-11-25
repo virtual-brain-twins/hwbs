@@ -33,6 +33,12 @@ nav:
       - Noise, BOLD and warm-up: tutorials/02_noise_and_bold.ipynb
       - A custom model, two time steps: tutorials/03_custom_model_multirate.ipynb
       - Sweeps and gradients: tutorials/04_sweeps_and_gradients.ipynb
+  - Validation:
+      - validation/index.md
+      - Two rates, against TVB: validation/01_tvb_hybrid_multirate.ipynb
+      - Multi-rate convergence: validation/02_multirate_convergence.ipynb
+      - Reduced Wong–Wang, against TVB: validation/03_reduced_wong_wang.ipynb
+      - MPR, against TVB's backends: validation/04_tvb_backends.ipynb
   - Theory: theory/modeling.md
   - Reference:
       - Network: reference/api/network.md
@@ -46,14 +52,12 @@ nav:
   - Developer guide: developer.md
   - Changelog: changelog.md
 
-# The design-stage files stay in docs/ until their content has moved (docs/_migration.md);
-# examples/ becomes the validation section.
+# The design-stage files stay in docs/ until their content has moved (docs/_migration.md).
 exclude_docs: |
   _migration.md
   design.md
   design_issues.md
   usage_sketch.py
-  examples/
 
 markdown_extensions:
   - admonition
@@ -76,9 +80,11 @@ plugins:
   - search
   # The tutorials run on every build, so what they show cannot drift from the code. No cache:
   # it is keyed on the notebook alone, and would keep outputs the library no longer gives.
+  # The validation notebooks need TVB and minutes to run, so they show their stored outputs.
   - mkdocs-jupyter:
-      include: ["tutorials/*.ipynb"]
+      include: ["tutorials/*.ipynb", "validation/*.ipynb"]
       execute: true
+      execute_ignore: ["validation/*.ipynb"]
       cache: false
       allow_errors: false
       include_source: true

@@ -134,6 +134,10 @@ The API reference is generated from the docstrings. The tutorials in `docs/tutor
 stored without outputs and executed on every build. `mkdocs build --strict` runs in
 `check.sh`, so a broken link, an undocumented argument or a failing tutorial fails it.
 
+The validation notebooks in `docs/validation/` need TVB, so they are stored with their
+outputs and re-run by hand (the command is on their [index page](validation/index.md)) after a
+change that could move their numbers.
+
 The [theory](theory/modeling.md) and the [trained-model format](reference/trained-model-format.md)
 are normative. A change to either, or to the public API, is a design decision. Propose it in an
 issue first.
