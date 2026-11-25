@@ -120,7 +120,7 @@ Destinations: **doc** = a public docstring (the API reference); **mod** = a modu
 | `simulate`, warm-up keeps monitors, align labels | doc `Network.simulate`, `TemporalAverage` | done |
 | Results indexing | doc `Result`; concepts: Running | done |
 | `final_state` continuation | doc `Network.simulate`; concepts; tutorial 2 (step 5) | done |
-| The whole sketch, as a runnable walk-through | tutorials (step 5) | step 5 |
+| The whole sketch, as a runnable walk-through | tutorials 01–04 | done; what they leave out (`set_post`, input noise, sparse weights, `reduce_ports`, other couplings) is in the reference |
 
 ## References left in the code
 

@@ -59,5 +59,7 @@ res["cortex"][0].data.shape                    # (1000, 8, 1): time, nodes, chan
 ## Next
 
 - [Concepts](concepts.md): the few ideas the API is built on.
+- [Tutorials](tutorials/01_first_simulation.ipynb): four short notebooks, from a first
+  simulation to gradients.
 - [Reference](reference/api/network.md): every public class and argument.
 - [Theory](theory/modeling.md): the mathematical model being simulated.

@@ -130,8 +130,9 @@ Documentation lives as close to the code as possible:
 - how an algorithm works goes in its module's docstring;
 - these pages hold only what spans modules.
 
-The API reference is generated from the docstrings. `mkdocs build --strict` runs in
-`check.sh`, so a broken link or an undocumented argument fails the build.
+The API reference is generated from the docstrings. The tutorials in `docs/tutorials/` are
+stored without outputs and executed on every build. `mkdocs build --strict` runs in
+`check.sh`, so a broken link, an undocumented argument or a failing tutorial fails it.
 
 The [theory](theory/modeling.md) and the [trained-model format](reference/trained-model-format.md)
 are normative. A change to either, or to the public API, is a design decision. Propose it in an

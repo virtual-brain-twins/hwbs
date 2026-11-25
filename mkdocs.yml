@@ -28,6 +28,11 @@ theme:
 nav:
   - Home: index.md
   - Concepts: concepts.md
+  - Tutorials:
+      - First simulation: tutorials/01_first_simulation.ipynb
+      - Noise, BOLD and warm-up: tutorials/02_noise_and_bold.ipynb
+      - A custom model, two time steps: tutorials/03_custom_model_multirate.ipynb
+      - Sweeps and gradients: tutorials/04_sweeps_and_gradients.ipynb
   - Theory: theory/modeling.md
   - Reference:
       - Network: reference/api/network.md
@@ -49,7 +54,6 @@ exclude_docs: |
   design_issues.md
   usage_sketch.py
   examples/
-  data/
 
 markdown_extensions:
   - admonition
@@ -70,6 +74,14 @@ extra_javascript:
 
 plugins:
   - search
+  # The tutorials run on every build, so what they show cannot drift from the code. No cache:
+  # it is keyed on the notebook alone, and would keep outputs the library no longer gives.
+  - mkdocs-jupyter:
+      include: ["tutorials/*.ipynb"]
+      execute: true
+      cache: false
+      allow_errors: false
+      include_source: true
   - mkdocstrings:
       handlers:
         python:
