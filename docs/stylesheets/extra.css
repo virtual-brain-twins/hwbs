@@ -1,0 +1,10 @@
+/* A wider grid than Material's 61rem: the notebooks' code is written to 100 columns. */
+.md-grid {
+  max-width: 80rem;
+}
+
+/* The In/Out prompts of the notebooks take width and say nothing on a static page. */
+.jupyter-wrapper .jp-InputPrompt,
+.jupyter-wrapper .jp-OutputPrompt {
+  display: none;
+}
