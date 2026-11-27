@@ -15,6 +15,12 @@ differentiated.
   warm-up and continued runs are all reproducible from a seed.
 - **Trained models**, RNNs and RSSMs, are read from a [documented file format](reference/trained-model-format.md).
 
+!!! warning
+    This is an early release of hwbs. We recommend evaluating hwbs against existing simulator such as TVB on the closest problem that both simulators support.
+
+!!! warning
+    The examples in the documentation serve to illustrate hwbs concepts and use, and make no claim whatsoever on their scientific value.
+
 ## Install
 
 ```bash
@@ -59,8 +65,8 @@ res["cortex"][0].data.shape                    # (1000, 8, 1): time, nodes, chan
 ## Next
 
 - [Concepts](concepts.md): the few ideas the API is built on.
-- [Tutorials](tutorials/01_first_simulation.ipynb): four short notebooks, from a first
-  simulation to gradients.
+- [Tutorials](tutorials/01_first_simulation.ipynb): five short notebooks, from a first
+  simulation to mixing models.
 - [Validation](validation/index.md): TVB demos rebuilt in hwbs, and compared.
 - [Reference](reference/api/network.md): every public class and argument.
 - [Theory](theory/modeling.md): the mathematical model being simulated.
