@@ -127,10 +127,10 @@ class TestLinear:
 
 
 class TestInputsAreAdditive:
-    """Both docstrings claim a plain `+ u`, each port feeding its namesake: f(x, u) - f(x, 0) is
+    """The docstring claims a plain `+ u`, each port feeding its namesake: f(x, u) - f(x, 0) is
     u."""
 
-    @pytest.mark.parametrize("model", [WilsonCowan(), Linear(np.eye(2) - 1.0)])
+    @pytest.mark.parametrize("model", [Linear(np.eye(2) - 1.0)])
     def test_inputs_are_additive(self, model, rng, rtol):
         assert model.input_ports == model.state_vars
         theta = _theta(model)
@@ -147,6 +147,14 @@ class TestWilsonCowan:
         theta = _theta(model) | {"P": jnp.asarray(0.0), "Q": jnp.asarray(0.0)}
         dx = model.dfun(jnp.zeros(2), theta, jnp.zeros(2))
         np.testing.assert_array_equal(dx, [0.0, 0.0])
+
+    def test_response_to_input_saturates(self):
+        # The input is inside the sigmoid, so e is bounded whatever the input: e = 0.5 decays under
+        # any excitation, e = -0.01 recovers under any inhibition (the shifted S is >= -0.0055).
+        model = WilsonCowan()
+        theta = _theta(model)
+        assert model.dfun(jnp.asarray([0.5, 0.0]), theta, jnp.asarray([1e3, 0.0]))[0] < 0.0
+        assert model.dfun(jnp.asarray([-0.01, 0.0]), theta, jnp.asarray([-1e3, 0.0]))[0] > 0.0
 
     def test_observe_is_identity(self):
         model = WilsonCowan()
@@ -169,6 +177,24 @@ class TestTVBForms:
                 [0.05, -0.3, 0.8, -0.010086351514598215, 0.07573776392226317, -0.10783916240881991],
             ),
             (ReducedWongWang(), {}, [0.3], [0.5], [0.010164125382832276]),
+            # TVB's long-range coupling 0.7 on E, and local coupling 0.4 (E + I) on both.
+            (
+                WilsonCowan(),
+                {
+                    "c_ee": 12.0,
+                    "c_ei": 4.0,
+                    "c_ie": 13.0,
+                    "c_ii": 11.0,
+                    "a_e": 1.2,
+                    "thr_e": 2.8,
+                    "a_i": 1.0,
+                    "thr_i": 4.0,
+                    "P": 0.0,
+                },
+                [0.3, 0.2],
+                [0.7 + 0.4 * 0.5, 0.4 * 0.5],
+                [0.019904733203932583, -0.012711151101318291],
+            ),
             (
                 MontbrioPazoRoxin(),
                 {"cr": 0.7, "cv": 0.3},
@@ -177,7 +203,7 @@ class TestTVBForms:
                 [-0.6416901138162092, 0.970863295825702],
             ),
         ],
-        ids=["JansenRit", "ReducedWongWang", "MontbrioPazoRoxin"],
+        ids=["JansenRit", "ReducedWongWang", "WilsonCowan", "MontbrioPazoRoxin"],
     )
     def test_dfun_matches_tvb(self, model, overrides, x, u, expected, rtol):
         theta = _theta(model) | {k: jnp.asarray(v) for k, v in overrides.items()}

@@ -45,7 +45,7 @@ rng = np.random.default_rng(0)
 n, m = 8, 2                                    # cortical and thalamic nodes
 
 cortex = hwbs.Subnetwork(WilsonCowan(), name="cortex", size=n, method="heun", dt=0.1)
-cortex.connect(weights=rng.uniform(0, 0.02, (n, n)), source="e", target="e",
+cortex.connect(weights=rng.uniform(0, 0.4, (n, n)), source="e", target="e",
                lengths=rng.uniform(10, 80, (n, n)), velocity=5.0)   # mm, mm/ms
 cortex.set_monitors(TemporalAverage("e", dt=1.0))
 
@@ -55,7 +55,7 @@ thalamus.set_monitors(TemporalAverage("r", dt=1.0))
 net = hwbs.Network([cortex, thalamus])
 net.connect(source=(cortex, "e"), target=(thalamus, "Cr"), weights=np.full((m, n), 0.1),
             bridge="linear")                   # slow -> fast: interpolate
-net.connect(source=(thalamus, "r"), target=(cortex, "e"), weights=np.full((n, m), 0.01),
+net.connect(source=(thalamus, "r"), target=(cortex, "e"), weights=np.full((n, m), 1.0),
             bridge="mean")                     # fast -> slow: average over the slow step
 
 res = net.simulate(init={"cortex": "zeros", "thalamus": "zeros"}, T=1000.0)   # ms

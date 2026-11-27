@@ -17,15 +17,17 @@ def _sigmoid(v: Array, a: Array, thr: Array) -> Array:
 
 
 class WilsonCowan(ContinuousModel):
-    """Wilson & Cowan (1972), with the input entering each rate equation additively:
+    """Wilson & Cowan (1972), with the input added to the argument of each sigmoid:
 
-        tau_e de/dt = -e + (k_e - r_e e) S_e(c_ee e - c_ei i + P) + tau_e u_e
-        tau_i di/dt = -i + (k_i - r_i i) S_i(c_ie e - c_ii i + Q) + tau_i u_i
+        tau_e de/dt = -e + (k_e - r_e e) S_e(c_ee e - c_ei i + P + u_e)
+        tau_i di/dt = -i + (k_i - r_i i) S_i(c_ie e - c_ii i + Q + u_i)
 
     with S(v) = 1 / (1 + exp(-a (v - thr))) - 1 / (1 + exp(a thr)).
 
-    The input is additive, rather than inside the sigmoid as in the original. `u` is in units of
-    rate per ms.
+    The input enters where the external drives P and Q do, and in the same (dimensionless)
+    units, so the response to it saturates and e, i stay bounded however strong it is. This is
+    TVB's `WilsonCowan` at `alpha = c = 1`, `theta = 0` (TVB's `b` is `thr` here), with TVB's
+    long-range coupling arriving on port `e`.
 
     The defaults are the limit-cycle regime of the original paper, with tau in ms.
     """
@@ -55,10 +57,10 @@ class WilsonCowan(ContinuousModel):
     def dfun(self, x: Array, theta: Theta, u: Array) -> Array:
         p = theta
         e, i = x[0], x[1]
-        s_e = _sigmoid(p["c_ee"] * e - p["c_ei"] * i + p["P"], p["a_e"], p["thr_e"])
-        s_i = _sigmoid(p["c_ie"] * e - p["c_ii"] * i + p["Q"], p["a_i"], p["thr_i"])
-        de = (-e + (p["k_e"] - p["r_e"] * e) * s_e) / p["tau_e"] + u[0]
-        di = (-i + (p["k_i"] - p["r_i"] * i) * s_i) / p["tau_i"] + u[1]
+        s_e = _sigmoid(p["c_ee"] * e - p["c_ei"] * i + p["P"] + u[0], p["a_e"], p["thr_e"])
+        s_i = _sigmoid(p["c_ie"] * e - p["c_ii"] * i + p["Q"] + u[1], p["a_i"], p["thr_i"])
+        de = (-e + (p["k_e"] - p["r_e"] * e) * s_e) / p["tau_e"]
+        di = (-i + (p["k_i"] - p["r_i"] * i) * s_i) / p["tau_i"]
         return jnp.stack([de, di])
 
     def observe(self, x: Array, theta: Theta) -> Array:
