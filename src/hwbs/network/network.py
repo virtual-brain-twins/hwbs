@@ -169,9 +169,9 @@ class Network:
         Args:
             T: The length of the recorded run, ms.
             init: Initial conditions for every subnetwork, by name: an `(n_nodes, n_state)`
-                array, a dict `{state_var: scalar or (n_nodes,)}`, or `'zeros'`. The past the
-                delays read is taken to have rested at this state. Exactly one of `init` and
-                `state` is given.
+                array, a dict `{state_var: scalar or (n_nodes,)}`, or `'zeros'`. A delay
+                reaching back before the start reads this state, as if the network had rested
+                in it, unless `history` is given. Exactly one of `init` and `state` is given.
             state: The `final_state` of an earlier result, to continue it: history, noise
                 streams, monitors and the simulation clock included, so a run split in two
                 equals the run in one, and its time labels continue where the first stopped.
@@ -184,22 +184,63 @@ class Network:
                 stateful one (`Bold`) starts the recorded run past its own transient. From
                 `init`, the simulation clock reads `t = 0` at its end, so stimuli see the
                 warm-up at negative times.
-            parameters: Overrides for this run only, in the units of the spec. By subnetwork
-                name, a dict with any of `'parameters'` (model parameters by name),
-                `'state_noise'` and `'input_noise'` (sigma by the name given to
-                `set_state_noise` / `set_input_noise`; only amplitudes change: whether a
-                subnetwork draws is fixed by the spec). By the connection `connect()`
-                returned, a dict with any of `'weights'`, `'delays'` (ms), `'lengths'` and
-                `'velocity'`. By a stimulus given to `set_stimuli`, a dict with any of
-                `'weights'`, its parameters by name, and `'values'` for a `TimeSeries`. The
-                values may be JAX tracers, so this is the route to sweeps with `vmap` and
-                gradients with `grad`. Delays must stay within the
-                connection's `max_delay`, checked here unless traced. A sparse connection
-                takes per-edge values `(nnz,)` in the order of `connection.edges`; a scipy
-                sparse `weights` replaces the pattern, with rows no wider than `max_fan_in`.
+            parameters: Overrides for this run only, in the units of the spec. Each key is
+                what it overrides, and its value a dict:
+
+                - a subnetwork's name: any of `'parameters'` (model parameters by name),
+                  `'state_noise'` and `'input_noise'` (sigma, by the name given to
+                  `set_state_noise` / `set_input_noise`);
+                - a connection, as `connect` returned it: any of `'weights'`, and the delays
+                  as the connection was declared: `'delays'` (ms), or `'lengths'` and
+                  `'velocity'`. With bridge `'ceil'` or `'nearest'`, its delays are fixed;
+                - a stimulus given to `set_stimuli`: any of `'weights'`, its parameters by
+                  name, and `'values'` for a `TimeSeries`.
+
+                A per-node value (model parameters, noise amplitudes, a stimulus's weights and
+                parameters) is a scalar, which applies to every node, or a `(size,)` array,
+                whichever form the spec used. A connection's weights, delays and lengths are
+                `(n_tgt, n_src)` matrices and its velocity a scalar; a sparse connection takes
+                per-edge values `(nnz,)` in the order of `connection.edges`, and a scipy sparse
+                `weights` replaces the pattern, with rows no wider than `max_fan_in`.
+
+                The values may be JAX tracers, so this is the route to sweeps with `vmap` and
+                gradients with `grad`. Noise overrides change amplitudes only: whether a
+                subnetwork draws is fixed by the spec. Delays must stay within the
+                connection's `max_delay`, checked here unless traced.
 
         Returns:
             The monitor outputs and the final state.
+
+        Examples:
+            A model parameter (here one value per node), a connection and a stimulus,
+            overridden for one run:
+
+            ```python
+            import numpy as np
+            import hwbs
+            from hwbs.models import WilsonCowan
+            from hwbs.monitors import TemporalAverage
+            from hwbs.stimuli import Pulse
+
+            n = 8
+            rng = np.random.default_rng(0)
+            W, L = rng.uniform(0, 0.4, (n, n)), rng.uniform(10, 80, (n, n))  # lengths in mm
+
+            cortex = hwbs.Subnetwork(WilsonCowan(), name="cortex", size=n, method="heun", dt=0.1)
+            conn = cortex.connect(weights=W, source="e", target="e", lengths=L, velocity=5.0)
+            pulse = Pulse("e", amplitude=40.0, onset=200.0, duration=50.0)
+            cortex.set_stimuli(pulse)
+            cortex.set_monitors(TemporalAverage("e", dt=1.0))
+            net = hwbs.Network([cortex])
+
+            # P is WilsonCowan's external drive to e. The velocity may only rise: slower, the
+            # delays would outgrow the history the connection was sized for (max_delay).
+            res = net.simulate(init={"cortex": "zeros"}, T=1000.0, parameters={
+                "cortex": {"parameters": {"P": np.linspace(1.0, 1.5, n)}},
+                conn: {"weights": 0.5 * W, "velocity": 8.0},
+                pulse: {"amplitude": 80.0},
+            })
+            ```
         """
         if (init is None) == (state is None):
             raise ConfigurationError("give exactly one of init= and state=")
