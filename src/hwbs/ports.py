@@ -16,6 +16,8 @@ from hwbs.typing import Array
 # h^m_post: R -> R, applied elementwise to a port's summed input over the nodes, `(n_nodes,)`.
 type PostFn = Callable[[Array], Array]
 type Post = str | PostFn
+"""A port's post-synaptic transformation: `'identity'`, `'tanh'`, `'sigmoid'`, `'relu'`, or a
+JAX-traceable function applied elementwise to the port's summed input, `(n_nodes,)`."""
 
 # The standard ones, by the names set_post() accepts. None is the identity, which the runtime
 # skips rather than calls.

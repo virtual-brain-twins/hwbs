@@ -18,9 +18,9 @@ from hwbs.typing import Array, ArrayLike, Key
 if TYPE_CHECKING:
     from hwbs.network.plan import NetworkPlan, Params, SubnetPlan
 
-# An initial condition for one subnetwork: an (n_nodes, d_x) array, a dict
-# {state_var: scalar or (n_nodes,)}, or 'zeros'.
 type InitSpec = ArrayLike | Mapping[str, ArrayLike] | Literal["zeros"]
+"""The initial state of one subnetwork: an `(n_nodes, n_state)` array, a dict
+`{state_var: scalar or (n_nodes,)}`, or `'zeros'`."""
 
 
 @jax.tree_util.register_dataclass
@@ -44,7 +44,12 @@ class SubnetState:
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True)
 class SimState:
-    """Everything a run carries forward, and all that is needed to continue it."""
+    """Everything a run carries forward, and all that is needed to continue it: the state and
+    the history of every subnetwork, the noise streams, the monitors and the simulation clock.
+
+    A run's `Result.final_state`, to pass back as `simulate(state=...)`. It is a JAX pytree;
+    its fields are internal.
+    """
 
     subnets: dict[str, SubnetState]  # by subnetwork name, so declaration order is irrelevant
     n: Array  # tick counter, in base ticks since the initial condition

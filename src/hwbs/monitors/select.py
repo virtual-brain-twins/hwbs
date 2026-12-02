@@ -11,6 +11,8 @@ from hwbs.connectivity.select import normalize as _normalize
 from hwbs.typing import PortName
 
 type ReducePorts = Literal["none"] | Reduction
+"""A monitor's `reduce_ports`: `'none'` keeps one channel per port; a `Reduction` combines
+the ports into one channel."""
 
 __all__ = ["PortSelection", "ReducePorts", "apply", "n_channels", "normalize", "resolve"]
 

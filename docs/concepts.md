@@ -138,6 +138,19 @@ dropping the axes they do not have.
   delays and noise amplitudes for one run, in the spec's units. The values may be JAX
   tracers, so `jax.vmap` and `jax.grad` work through `simulate` itself.
 
+### Precision
+
+JAX computes in float32 unless told otherwise, and states and parameters follow it. Time is
+not affected: the time grid is exact integer and fraction arithmetic at any precision. To switch, before any array is created:
+
+```python
+import jax
+jax.config.update("jax_enable_x64", True)
+```
+
+or set `JAX_ENABLE_X64=1` in the environment. float64 is much slower on most consumer GPUs.
+If unsure, run at both precisions and compare the results.
+
 ## From the theory to the code
 
 The [theory](theory/modeling.md) writes the model in symbols. In the code they are:

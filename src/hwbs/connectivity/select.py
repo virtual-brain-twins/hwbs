@@ -17,8 +17,10 @@ import jax.numpy as jnp
 from hwbs.errors import ConfigurationError, PortError
 from hwbs.typing import Array, PortName
 
-# What a connection accepts as reduce_ports; a monitor also accepts 'none'.
 type Reduction = Literal["sum", "mean"] | Sequence[float]
+"""How several ports combine into one value: `'sum'`, `'mean'`, or one coefficient per port
+for their weighted sum. A connection's `reduce_ports`; a monitor's also accepts `'none'`
+(`ReducePorts`)."""
 
 
 @dataclass(frozen=True)

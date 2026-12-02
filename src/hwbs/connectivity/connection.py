@@ -27,18 +27,21 @@ if TYPE_CHECKING:
 
 
 class Connection:
-    """W^c, D^c, pi^c_src, pi^c_tgt, h^c_pre and the bridge of one coupling.
+    """One connection, as `Subnetwork.connect` and `Network.connect` return it.
 
-    Built by `Subnetwork.connect()`, which is the user-facing spelling; the
-    arguments here are its full parameter set. Delays are given either as `delays=` (ms) or as
-    `lengths=` (mm) with a `velocity=` (mm/ms). `max_delay=` (or, with lengths, `min_velocity=`)
-    bounds them, and so sizes the history; it defaults to the largest delay given.
-
-    `weights=` may be a scipy sparse matrix: its stored entries, explicit zeros
-    included, are the edges, and `lengths=` / `delays=` -- dense, or sparse storing at least those
-    edges -- are read on them alone. `max_fan_in=` bounds the edges arriving at any one target
-    node, the width of the layout; it defaults to the widest row of the pattern given.
+    It is the key under which `simulate(parameters=...)` overrides the connection's weights
+    and delays. It is not built directly: its arguments are those of `connect`.
     """
+
+    # W^c, D^c, pi^c_src, pi^c_tgt, h^c_pre and the bridge of one coupling. Delays are given
+    # either as `delays=` (ms) or as `lengths=` (mm) with a `velocity=` (mm/ms). `max_delay=`
+    # (or, with lengths, `min_velocity=`) bounds them, and so sizes the history; it defaults to
+    # the largest delay given.
+    #
+    # `weights=` may be a scipy sparse matrix: its stored entries, explicit zeros included, are
+    # the edges, and `lengths=` / `delays=` -- dense, or sparse storing at least those edges --
+    # are read on them alone. `max_fan_in=` bounds the edges arriving at any one target node,
+    # the width of the layout; it defaults to the widest row of the pattern given.
 
     def __init__(
         self,
@@ -124,6 +127,9 @@ class Connection:
         # W^c on its support: the dense matrix, or for a sparse one its values edge by edge, in the
         # canonical order of `edges`. The delays below follow the same convention.
         self.edges: Edges | None = None
+        """For sparse `weights`, the edges: edge `e` is `values[e]` at `[rows[e], cols[e]]`,
+        `[to, from]`, ordered by target, then by source. Per-edge overrides in
+        `simulate(parameters=...)` take `(nnz,)` arrays in this order. `None` when dense."""
         self.fan_in: int | None = None  # K, for a sparse W^c
         if scipy.sparse.issparse(weights):
             self.edges = sparse.canonical(weights, shape, "weights", where, nonnegative=False)

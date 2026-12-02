@@ -19,3 +19,8 @@ time step. A [`Network`](#hwbs.Network) joins subnetworks and runs them.
         - connect
         - configure
         - simulate
+
+::: hwbs.connectivity.Connection
+    options:
+      merge_init_into_class: false
+      members: [edges]

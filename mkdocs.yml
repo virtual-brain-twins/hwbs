@@ -52,6 +52,7 @@ nav:
       - Stimuli: reference/api/stimuli.md
       - Monitors: reference/api/monitors.md
       - Results: reference/api/results.md
+      - Types: reference/api/types.md
       - Errors: reference/api/errors.md
       - Trained-model file format: reference/trained-model-format.md
   - Developer guide: developer.md

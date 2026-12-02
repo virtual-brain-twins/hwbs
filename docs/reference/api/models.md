@@ -3,7 +3,7 @@
 A model describes one node: its dynamics, its observation function, and the names of its state
 variables, ports and parameters. Library models are in `hwbs.models`.
 
-## Writing a model
+## Base classes
 
 ::: hwbs.ContinuousModel
     options:

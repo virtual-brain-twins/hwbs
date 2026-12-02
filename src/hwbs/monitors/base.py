@@ -21,6 +21,8 @@ from hwbs.timegrid import as_time
 from hwbs.typing import Array, PortName, Time
 
 type Align = Literal["causal", "center"] | Time
+"""Where a monitor's averaging window sits relative to the sample's label: `'causal'` ends it
+there, `'center'` centres it, and a `Time` is an explicit lookahead within `[0, window]`."""
 
 
 class Transform(Protocol):

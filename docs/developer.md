@@ -109,7 +109,8 @@ layout in `connectivity/sparse.py` and the noise blocks in `runtime/loop.py`.
 
 ## Tests
 
-`scripts/check.sh` runs everything, and CI calls it too.
+`scripts/check.sh` runs everything. Once CI exists, it should call this script rather than
+restate it.
 
 Write two kinds of assertion, and keep them apart:
 

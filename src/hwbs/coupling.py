@@ -20,11 +20,6 @@ __all__ = ["Coupling", "Difference", "Direct", "Kuramoto", "Sigmoidal"]
 class Coupling(Protocol):
     """h^c_pre(src, tgt), applied elementwise.
 
-    `src` is the delayed, pi_src-reduced source value of every (target, source) pair,
-    `(n_tgt, K)`; `tgt` is pi_tgt of the target's own current observables, `(n_tgt, 1)`, for a
-    coupling that `needs_target`, and `None` otherwise. The result is `(n_tgt, K)`: the weights
-    multiply it and the sum over sources follows.
-
     To write one, implement `needs_target` and `pre`. A coupling ends up in the static plan of
     the jitted simulation, so it must be hashable; a frozen dataclass is the natural spelling.
     """
@@ -34,7 +29,21 @@ class Coupling(Protocol):
         """Whether `pre` reads the target's own value, named by the connection's `ref_port`."""
         ...
 
-    def pre(self, src: Array, tgt: Array | None) -> Array: ...
+    def pre(self, src: Array, tgt: Array | None) -> Array:
+        """The transformed value of every (target, source) pair, before the weights multiply
+        it and the sum over sources follows. JAX-traceable.
+
+        Args:
+            src: The delayed, pi_src-reduced source values, `(n_tgt, K)`: every source for a
+                dense connection; for a sparse one, its widest fan-in, the shorter rows padded
+                with edges of weight zero.
+            tgt: For a coupling that `needs_target`, pi_tgt of the target's own current
+                observables, `(n_tgt, 1)`; otherwise `None`.
+
+        Returns:
+            An array of the shape of `src`.
+        """
+        ...
 
 
 @dataclass(frozen=True)
