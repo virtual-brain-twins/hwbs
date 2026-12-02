@@ -46,6 +46,7 @@ nav:
       - Models: reference/api/models.md
       - Trained models: reference/api/trained.md
       - Coupling: reference/api/coupling.md
+      - Stimuli: reference/api/stimuli.md
       - Monitors: reference/api/monitors.md
       - Results: reference/api/results.md
       - Errors: reference/api/errors.md

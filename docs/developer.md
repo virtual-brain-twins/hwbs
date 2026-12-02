@@ -21,7 +21,7 @@ SPEC      Model, Subnetwork, Network, monitors          mutable, validating
   │ configure(T, warmup): resolve names, build the schedule, size buffers
   ▼
 PLAN      Plan   - static: shapes, buffer lengths, run length, schedule, callables
-          Params - dynamic pytree: weights, delays, parameters, noise amplitudes
+          Params - dynamic pytree: weights, delays, parameters, noise amplitudes, stimuli
   │ jit
   ▼
 RUNTIME   prologue (once per call) -> lax.scan over supersteps            pure
@@ -64,6 +64,7 @@ boundary.
 | turning $f$ into a step of size $\Delta$ | `integrate/` |
 | who talks to whom, how far, how strongly, through what | `connectivity/` |
 | what a port does with what arrives ($h_{post}$, input noise) | `ports.py`, `noise.py` |
+| what drives a port from outside the network ($s$) | `stimuli/` |
 | node count, per-node $\theta$, method, local clock | `network/subnetwork.py` |
 | rates, schedule, validation, spec → plan | `network/schedule.py`, `network/compile.py` |
 | `simulate(parameters=...)` → `Params` | `network/parameters.py` |
@@ -82,7 +83,7 @@ layout in `connectivity/sparse.py` and the noise blocks in `runtime/loop.py`.
   with no `lax.cond`. A superstep longer than `MAX_SUPERSTEP` is rejected (`schedule.py`).
 - **One subnetwork step** (`runtime/kernel.py`) runs in this order:
     1. gather the delayed source observables of each connection, with the bridge applied;
-    2. apply the coupling and the weights, and sum per input port;
+    2. apply the coupling and the weights, sum per input port, and add the stimuli;
     3. apply `h_post`, then add the input noise;
     4. take the step, with the state noise added inside the stepper;
     5. observe, and write the observables into the history;
@@ -101,6 +102,9 @@ layout in `connectivity/sparse.py` and the noise blocks in `runtime/loop.py`.
   `network/compile.py`.
 - Time inside the loop is integer base ticks. Delays are the one float, converted on the host
   or in the prologue.
+- Two tick counts are carried: `SimState.n` since the initial condition, which numbers the noise,
+  and the simulation clock `n - origin`, which is 0 at the end of the warm-up and is what
+  stimuli and time labels read. Both continue across chained runs.
 
 ## Tests
 

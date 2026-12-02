@@ -20,10 +20,11 @@ from hwbs.integrate import Stepper
 from hwbs.models.base import DiscreteModel
 from hwbs.monitors.base import Transform
 from hwbs.ports import PostFn
+from hwbs.stimuli.series import SeriesRead
 from hwbs.typing import Array
 
 if TYPE_CHECKING:
-    from hwbs.network.compile import NodeBatched
+    from hwbs.network.compile import NodeBatched, StimulusBatched
 
 
 @dataclass(frozen=True)
@@ -103,6 +104,14 @@ class DerivedPlan:
 
 
 @dataclass(frozen=True)
+class StimulusPlan:
+    port: int  # the input port driven
+    # The time course, vmapped over the nodes; None for a series, which `series` reads instead.
+    course: "StimulusBatched | None"
+    series: SeriesRead | None
+
+
+@dataclass(frozen=True)
 class SubnetPlan:
     name: str
     size: int
@@ -120,6 +129,7 @@ class SubnetPlan:
     state_noise: bool
     input_noise: bool
     stochastic: bool  # the model's own F draws
+    stimuli: tuple[StimulusPlan, ...] = ()
 
     @property
     def noisy(self) -> bool:
@@ -191,6 +201,14 @@ class Plan:
 
 @jax.tree_util.register_dataclass
 @dataclass(frozen=True)
+class StimulusParams:
+    weights: Array  # (n_nodes,)
+    theta: dict[str, Array]  # the time course's parameters, name -> (n_nodes,)
+    values: Array | None  # the samples of a series, (K,) or (K, n_nodes); None otherwise
+
+
+@jax.tree_util.register_dataclass
+@dataclass(frozen=True)
 class SubnetParams:
     theta: dict[str, Array]  # parameter name -> (n_nodes,)
     # Diagonal of Sigma, [state] * ms^-1/2, (n_nodes, d_x); zero where no noise is set. None
@@ -199,6 +217,7 @@ class SubnetParams:
     # sigma_in, per step in the units of each port, (n_nodes, d_I); zero where no noise is set.
     # None without input noise, which only a discrete-time model has.
     sigma_in: Array | None
+    stimuli: tuple[StimulusParams, ...] = ()  # aligned with SubnetPlan.stimuli
 
 
 @jax.tree_util.register_dataclass

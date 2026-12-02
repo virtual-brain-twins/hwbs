@@ -30,6 +30,8 @@ from hwbs.network.plan import (
     Plan,
     RunPlan,
     StaticArray,
+    StimulusParams,
+    StimulusPlan,
     SubnetParams,
     SubnetPlan,
 )
@@ -38,6 +40,8 @@ from hwbs.network.schedule import build as build_schedule
 from hwbs.network.subnetwork import Subnetwork
 from hwbs.ports import PostFn
 from hwbs.runtime.state import float_dtype
+from hwbs.stimuli.base import Stimulus
+from hwbs.stimuli.series import TimeSeries
 from hwbs.typing import Array, Theta, Time
 
 
@@ -70,6 +74,21 @@ class NodeBatched:
 
     def observe(self, x: Array, theta: Theta) -> Array:
         return jax.vmap(self.model.observe)(x, theta)
+
+
+@dataclass(frozen=True)
+class StimulusBatched:
+    """A stimulus's time course for every node of its subnetwork, `(size,)`: a per-node one
+    vmapped over the nodes' parameters, any other broadcast. Equality, and so the plan's hash,
+    is the stimulus's identity."""
+
+    stimulus: Stimulus
+    size: int
+
+    def __call__(self, t: Array, theta: Theta) -> Array:
+        if self.stimulus.per_node:
+            return jax.vmap(self.stimulus.value, in_axes=(None, 0))(t, theta)
+        return jnp.broadcast_to(self.stimulus.value(t, theta), (self.size,))
 
 
 def compile_network(
@@ -107,6 +126,7 @@ def compile_network(
         _check_model_shapes(s.model, where)
         warn_out_of_range(s.model.param_spec, s.parameters, where)
         incoming = tuple(k for k, c in enumerate(connections) if c.target is s)
+        stimulus_plans, stimulus_params = _stimuli(s, schedule)
         plans.append(
             SubnetPlan(
                 name=s.name,
@@ -123,10 +143,13 @@ def compile_network(
                 state_noise=bool(s.state_noise),
                 input_noise=bool(s.input_noise),
                 stochastic=isinstance(s.model, DiscreteModel) and bool(s.model.stochastic),
+                stimuli=stimulus_plans,
             )
         )
         theta = {name: jnp.asarray(v, dtype=float_dtype()) for name, v in s.parameters.items()}
-        params[s.name] = SubnetParams(theta=theta, sigma=_sigma(s), sigma_in=_sigma_in(s))
+        params[s.name] = SubnetParams(
+            theta=theta, sigma=_sigma(s), sigma_in=_sigma_in(s), stimuli=stimulus_params
+        )
 
     # The standard normals drawn ahead per superstep: state noise, input noise and a model's own.
     drawn = sum(
@@ -364,18 +387,46 @@ def _sigma_in(s: Subnetwork) -> Array | None:
     return jnp.asarray(np.stack(columns, axis=-1), dtype=float_dtype())
 
 
+def _stimuli(
+    s: Subnetwork, schedule: Schedule
+) -> tuple[tuple[StimulusPlan, ...], tuple[StimulusParams, ...]]:
+    plans = []
+    params = []
+    dtype = float_dtype()
+    for stimulus, resolved in zip(s.stimuli, s._resolved, strict=True):
+        series = (
+            stimulus._read(s._dt, schedule.dt_base) if isinstance(stimulus, TimeSeries) else None
+        )
+        plans.append(
+            StimulusPlan(
+                port=s.model.input_ports.index(stimulus.port),
+                course=None if series is not None else StimulusBatched(stimulus, s.size),
+                series=series,
+            )
+        )
+        params.append(
+            StimulusParams(
+                weights=jnp.asarray(resolved.weights, dtype=dtype),
+                theta={name: jnp.asarray(v, dtype=dtype) for name, v in resolved.theta.items()},
+                values=None if resolved.values is None else jnp.asarray(resolved.values, dtype),
+            )
+        )
+    return tuple(plans), tuple(params)
+
+
 def _posts(s: Subnetwork, incoming: Sequence[Connection]) -> tuple[PostFn | None, ...]:
-    """h_post per input port, checked: only a port something couples into may transform its
-    input, since the runtime applies post unconditionally and h_post(0) would be injected."""
-    connected = {c.target_port for c in incoming}
+    """h_post per input port, checked: only a port something drives -- a coupling or a
+    stimulus -- may transform its input, since the runtime applies post unconditionally and
+    h_post(0) would be injected."""
+    connected = {c.target_port for c in incoming} | {st.port for st in s.stimuli}
     for port, post in s.posts.items():
         if post is None:
             continue
         where = f"subnetwork '{s.name}', port '{port}'"
         if port not in connected:
             raise ConfigurationError(
-                f"{where}: a post-synaptic transformation is set, but no coupling targets the "
-                "port; an unconnected port must keep the identity"
+                f"{where}: a post-synaptic transformation is set, but no coupling or stimulus "
+                "drives the port; an undriven port must keep the identity"
             )
         column = jax.ShapeDtypeStruct((s.size,), float_dtype())
         out = jax.eval_shape(post, column)

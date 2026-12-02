@@ -375,7 +375,7 @@ are a [`DiscreteModel`](api/models.md#hwbs.DiscreteModel):
 | `inputs[].name` | `input_ports` |
 | `observables[].name` | `output_ports` |
 | `parameters` | `param_spec`. Each is a `ParamSpec` with `default=None` (required), `units` from the column, and `range=(min, max)`, or unbounded if absent. `configure()` warns outside the range |
-| `inputs[].min`, `.max` | Informational only. Inputs arrive through couplings, so there is no point at which to check them |
+| `inputs[].min`, `.max` | Informational only. Inputs arrive through couplings and stimuli, so there is no point at which to check them |
 | `dt` | `Model.dt`, intrinsic and read-only |
 | state, `deterministic_rnn` | `state_vars` `x0, …, x{d_x-1}` |
 | state, `rssm` | `state_vars` `h0, …`, then `c0, …` for LSTM, then `s0, …` |

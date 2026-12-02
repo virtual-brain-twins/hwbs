@@ -21,7 +21,9 @@ class Series:
     """One monitor's output.
 
     Attributes:
-        time: `(n_samples,)`, the sample labels in ms from the start of the recorded run.
+        time: `(n_samples,)`, the sample labels in ms on the simulation clock: 0 at the start
+            of the recording of the run begun from `init=`, and continued by a run continued
+            from its `final_state`.
         data: `(n_samples, n_nodes, n_channels)`.
     """
 

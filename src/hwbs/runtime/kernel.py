@@ -4,11 +4,12 @@ from collections.abc import Mapping
 
 import jax.numpy as jnp
 
-from hwbs import ports
+from hwbs import ports, timegrid
 from hwbs.connectivity import history, select
 from hwbs.network.plan import NetworkPlan, Params, SubnetPlan
 from hwbs.runtime.prologue import Offsets
 from hwbs.runtime.state import SubnetState
+from hwbs.stimuli import series
 from hwbs.typing import Array, Theta
 
 
@@ -19,6 +20,7 @@ def step_subnetwork(
     offsets: Offsets,
     incoming: Mapping[str, SubnetState],
     tick: Array,
+    clock: Array | None,
     phase: int,
     eta_state: Array | None,
     eta_input: Array | None,
@@ -26,16 +28,17 @@ def step_subnetwork(
 ) -> tuple[Array, Array]:
     """x_k -> (x_{k+1}, y_{k+1}) for every node of one subnetwork, firing at `tick`.
 
-    `incoming` is the state every subnetwork firing on this tick reads; `phase` is the tick's
-    static position within the superstep. `eta_state`, `eta_input` and `eps` are the step's
-    standard normals for state noise, input noise and a probabilistic F, drawn ahead by the loop;
-    each is None where its consumer is absent.
+    `incoming` is the state every subnetwork firing on this tick reads; `clock` is the tick on
+    the simulation clock, `tick - origin`, which only stimuli read (None in a network without
+    any); `phase` is the tick's static position within the superstep. `eta_state`, `eta_input`
+    and `eps` are the step's standard normals for state noise, input noise and a probabilistic
+    F, drawn ahead by the loop; each is None where its consumer is absent.
     """
     subnet = params.subnets[sp.name]
     theta = subnet.theta
     x = incoming[sp.name].x
 
-    u = _input(plan, sp, params, offsets, incoming, tick, phase, x, theta)
+    u = _input(plan, sp, params, offsets, incoming, tick, clock, phase, x, theta)
     if eta_input is not None:
         # Outside h_post, per step, and not scaled by sqrt(dt) (modeling.md).
         assert subnet.sigma_in is not None
@@ -64,12 +67,13 @@ def _input(
     offsets: Offsets,
     incoming: Mapping[str, SubnetState],
     tick: Array,
+    clock: Array | None,
     phase: int,
     x: Array,
     theta: Theta,
 ) -> Array:
-    """The input u of every node: couplings summed per port, then h_post. Computed once per
-    step and held across the stepper's stages."""
+    """The input u of every node: couplings summed per port, then the stimuli, then h_post.
+    Computed once per step, at its left endpoint, and held across the stepper's stages."""
     columns: list[Array | None] = [None] * sp.n_inputs
     y_now = None
     for c in sp.incoming:
@@ -98,4 +102,20 @@ def _input(
 
         column = columns[cp.port]
         columns[cp.port] = contribution if column is None else column + contribution
+
+    t = None
+    for st, sparams in zip(sp.stimuli, params.subnets[sp.name].stimuli, strict=True):
+        assert clock is not None
+        if st.series is not None:
+            assert sparams.values is not None
+            course = series.read(st.series, sparams.values, clock)
+        else:
+            assert st.course is not None
+            if t is None:
+                t = timegrid.tick_time(clock, plan.dt_base, x.dtype)
+            course = st.course(t, sparams.theta)
+        # After the couplings, so that a stimulus adds as a coupling declared last would.
+        contribution = sparams.weights * course
+        column = columns[st.port]
+        columns[st.port] = contribution if column is None else column + contribution
     return ports.inputs(columns, sp.posts, x)

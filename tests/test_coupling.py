@@ -302,7 +302,7 @@ class TestPortsAndCouplings:
     def test_unconnected_port_keeps_the_identity(self):
         subnet, net = scalar_network(3, 0.1)
         subnet.set_post("x", "tanh")
-        with pytest.raises(ConfigurationError, match="no coupling targets the port"):
+        with pytest.raises(ConfigurationError, match="no coupling or stimulus drives the port"):
             net.configure()
 
     def test_post_must_act_elementwise(self):

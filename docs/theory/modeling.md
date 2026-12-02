@@ -64,12 +64,13 @@ I_{i,m}(t) =  h^m_{post} \left(
             \pi^c_{src} \left( y_j (t - \tau^c_{ij}) \right),
             \pi^c_{tgt} \left( y_i(t) \right) 
         \right)
+        + s_{i,m}(t)
     \right),
 $$
 
 Let's set aside for a moment what the ambiguous term $y_j (t - \tau^c_{ij})$ means and describe everything else first.
 
-The set $C_m$ is the set of couplings associated with $m$-th input, $S(c)$ are the source nodes of coupling $c$, and $w^c_{ij}$ are the weights from $j$ to $i$ — within a coupling, $i$ and $j$ index the target and source subnetworks *locally*, so that $w^c_{ij}$ is an entry of the matrix $W^c$ introduced below. The scalar-valued functions $\pi^c_{src}: \mathbb{R}^{d_y^{src}} \to \mathbb{R}$ and $\pi^c_{tgt}: \mathbb{R}^{d_y^{tgt}} \to \mathbb{R}$ apply a linear reduction to the observable vector of the source and of the target model respectively — the selection of a single output port, or a weighted sum over several of them. Being linear, they commute with the resampling described below, so it does not matter whether they are applied before or after it. The target term $\pi^c_{tgt}(y_i(t))$ needs no resampling: it is evaluated at the target's own current time, which is always on its own grid. Function $h^c_{pre}$ is the presynaptic transformation (useful e.g. for Kuramoto sin coupling), $\tau^c_{ij}$ are the time delays from $j$ to $i$, and $h^m_{post}$ is the post-synaptic transformation (often identity).
+The set $C_m$ is the set of couplings associated with $m$-th input, $S(c)$ are the source nodes of coupling $c$, and $w^c_{ij}$ are the weights from $j$ to $i$ — within a coupling, $i$ and $j$ index the target and source subnetworks *locally*, so that $w^c_{ij}$ is an entry of the matrix $W^c$ introduced below. The scalar-valued functions $\pi^c_{src}: \mathbb{R}^{d_y^{src}} \to \mathbb{R}$ and $\pi^c_{tgt}: \mathbb{R}^{d_y^{tgt}} \to \mathbb{R}$ apply a linear reduction to the observable vector of the source and of the target model respectively — the selection of a single output port, or a weighted sum over several of them. Being linear, they commute with the resampling described below, so it does not matter whether they are applied before or after it. The target term $\pi^c_{tgt}(y_i(t))$ needs no resampling: it is evaluated at the target's own current time, which is always on its own grid. Function $h^c_{pre}$ is the presynaptic transformation (useful e.g. for Kuramoto sin coupling), $\tau^c_{ij}$ are the time delays from $j$ to $i$, and $h^m_{post}$ is the post-synaptic transformation (often identity). The term $s_{i,m}(t)$ is an external stimulus, a known function of time described [below](#external-stimuli); it is zero unless one is given.
 
 Many often used forms of coupling do not use the target variable and contain no presynaptic transformation apart from variable selection, $h^c_{pre}(a, b) = a$. Then the input simplifies to
 
@@ -77,6 +78,7 @@ $$
 I_{i,m}(t) = h^m_{post} \left(
         \sum_{c \in C_m} 
         \sum_{j \in S(c)} w^c_{ij} \pi^c_{src} \left( y_j (t - \tau^c_{ij}) \right)
+        + s_{i,m}(t)
     \right).
 $$
 
@@ -92,6 +94,7 @@ I_{i,k,m}  = h^m_{post} \left(
             \pi^c_{src} \left( y_j (t - \tau^c_{ij}) \right),
             \pi^c_{tgt} \left( y_i(t) \right) 
         \right)
+        + s_{i,m}(t)
     \right)
     + \sigma^{in}_{i,m} \eta^{in}_{i,k,m}.
 $$
@@ -156,6 +159,18 @@ subnet.set_input_noise('iL4E', sigma=...)   # an input port; discrete-time model
 
 Finally, for discrete-time models $F$ itself can be probabilistic, which is a third source of stochasticity, internal to the model and not configured here.
 
+#### External stimuli
+
+A stimulus $s_{i,m}(t)$ is a signal known in advance and exogenous to the network: nothing in the network feeds back into it. It enters the input in both formalisms the same way, as one more term of the sum that $h^m_{post}$ transforms, and so is read as the couplings are: at the left endpoint of the step, $s_{i,m}(t_k)$, held across the stages of a multi-stage integrator. Several stimuli on one port add up; a port with none has $s_{i,m} = 0$.
+
+It is placed inside $h^m_{post}$ because it plays the part of a coupling from a source outside the network, and a port treats all its drive alike. It is exactly what a source subnetwork with a prescribed trajectory, coupled one-to-one into the port, would deliver. The input noise, by contrast, stays outside $h^m_{post}$.
+
+**The clock.** A stimulus is a function of the simulated time $t$, whose origin has to be fixed: $t = 0$ at the start of the recording, so that a warm-up preceding it runs at $t < 0$, and a simulation continued from where another stopped continues $t$. The time labels of the recorded output are on the same clock.
+
+**Sampled stimuli.** A stimulus given as samples, $s_{i,m}$ known only on a grid of its own, is read at the steps of its target with the same interpretations as a delayed source (see [Bridging](#bridging-across-models-and-discretizations)): rounding down, linear interpolation, or the average over a window. Outside its samples it is zero. Unlike a coupling, it has no causality to respect: it is known in advance, so reading the sample ahead of $t_k$ carries no information backwards.
+
+**Edges.** A stimulus with edges, such as a rectangular pulse, switches at given times. Where such a time coincides with a point of the target's grid, as it is meant to, the edge is placed on that point regardless of the rounding of the floating-point times compared.
+
 #### Monitors
 
 Activity is extracted by monitors, defined on the observables $y_j$ rather than on the states: each optionally reduces over output ports as $\pi^c$ does for a coupling, averages over time, and emits. Provided are **Raw** (every sample), **Subsample** (every $\Delta_{mon}$), **TemporalAverage** (the mean over a window), and **BOLD**, which carries state of its own — Balloon–Windkessel haemodynamics driven by the reduced signal.
@@ -197,7 +212,7 @@ $d_x$, $d_\theta$, $d_I$ and $d_y$ are properties of a model, hence constant wit
 
 | Symbol | Name | Description | Units | Dimensionality |
 | --- | --- | --- | --- | --- |
-| $t$ | time | continuous simulated time | ms | scalar |
+| $t$ | time | continuous simulated time; $t = 0$ at the start of the recording, negative in a warm-up before it | ms | scalar |
 | $\Delta$ | time step | step of a subnetwork; written $\Delta_{src}$ / $\Delta_{tgt}$ when the two ends of a coupling must be distinguished | ms | scalar |
 | $\tau^c_{ij}$ | delay | conduction delay from $j$ to $i$ along coupling $c$ | ms | scalar, entry of $D^c$ |
 | $D^c$ | delay matrix | the collected $\tau^c_{ij}$ of coupling $c$, indexed $[\mathrm{to}, \mathrm{from}]$ | ms | $\mathbb{R}^{n_{tgt} \times n_{src}}$ |
@@ -246,6 +261,7 @@ $\tau^c_{ij}$ is commonly given indirectly, as a matrix of tract lengths divided
 | $\pi^c_{tgt}$ | target selection | the same on the *target* model's observable vector; linear | — | $\mathbb{R}^{d_y^{tgt}} \to \mathbb{R}$ |
 | $h^c_{pre}$ | presynaptic transformation | combines the delayed source value with the target's own value | — | $\mathbb{R} \times \mathbb{R} \to \mathbb{R}$ |
 | $h^m_{post}$ | postsynaptic transformation | applied to the summed input of port $m$; a property of the port, not of a coupling | — | $\mathbb{R} \to \mathbb{R}$ |
+| $s_{i,m}(t)$ | stimulus | external input to port $m$ of node $i$, a known function of time; summed with the couplings inside $h^m_{post}$; zero where none is given | units of port $m$ | scalar, per node and port |
 
 ### Notes
 

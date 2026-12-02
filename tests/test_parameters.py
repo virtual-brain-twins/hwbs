@@ -318,7 +318,7 @@ class TestChecks:
         [
             ([1.0], ConfigurationError, "parameters= must be a dict"),
             ({"nope": {}}, ConfigurationError, "unknown subnetwork 'nope'"),
-            ({3: {}}, TypeError, "keyed by subnetwork name or by the connection"),
+            ({3: {}}, TypeError, "keyed by subnetwork name, by the connection"),
             ({"n": {"theta": {}}}, ConfigurationError, r"unknown entries \['theta'\]"),
             (
                 {"n": {"parameters": {"P": 1.0}}},

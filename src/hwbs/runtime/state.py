@@ -48,6 +48,10 @@ class SimState:
 
     subnets: dict[str, SubnetState]  # by subnetwork name, so declaration order is irrelevant
     n: Array  # tick counter, in base ticks since the initial condition
+    # The tick at t = 0 of the simulation clock: the end of the warm-up of the run begun from
+    # the initial condition. Stimuli read `n - origin`; a continued run carries it, so the
+    # clock runs on across chained runs as the noise does.
+    origin: Array
 
 
 def float_dtype() -> np.dtype:
@@ -65,8 +69,10 @@ def initial_state(
     init: Mapping[str, InitSpec],
     history: Mapping[str, ArrayLike] | None = None,
     key: Key | int | None = None,
+    origin: int = 0,
 ) -> SimState:
-    """Build the state at t = 0 from per-subnetwork initial conditions, given by name.
+    """Build the state at the initial condition from per-subnetwork initial conditions, given by
+    name. `origin` is the warm-up in base ticks: the clock reads `-origin` here.
 
     The past is derived unless given: the system is taken to have rested at the initial state,
     so the history holds its observable, repeated. `history` replaces that for the subnetworks
@@ -104,7 +110,11 @@ def initial_state(
             monitors=monitors,
             key=keys[sp.name] if sp.noisy else None,
         )
-    return SimState(subnets=subnets, n=jnp.zeros((), dtype=tick_dtype()))
+    return SimState(
+        subnets=subnets,
+        n=jnp.zeros((), dtype=tick_dtype()),
+        origin=jnp.asarray(origin, dtype=tick_dtype()),
+    )
 
 
 def initial_derived(sp: "SubnetPlan", past: Array | None) -> tuple[Array, ...]:
@@ -264,7 +274,11 @@ def check_state(net: "NetworkPlan", state: SimState) -> SimState:
             monitors=tuple(monitors),
             key=_checked_key(sp, sub.key, where),
         )
-    return SimState(subnets=subnets, n=jnp.asarray(state.n, dtype=tick_dtype()))
+    return SimState(
+        subnets=subnets,
+        n=jnp.asarray(state.n, dtype=tick_dtype()),
+        origin=jnp.asarray(state.origin, dtype=tick_dtype()),
+    )
 
 
 def _checked_key(sp: "SubnetPlan", key: Key | None, where: str) -> Key | None:

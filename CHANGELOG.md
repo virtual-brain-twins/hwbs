@@ -11,7 +11,11 @@ First release.
 - Delayed connections, dense or scipy sparse, with delays as simulation parameters; couplings
   `Direct`, `Difference`, `Kuramoto`, `Sigmoidal`; per-port `h_post`.
 - Monitors `Raw`, `Subsample`, `TemporalAverage` and `Bold`.
-- Warm-up, continuation from a final state, reproducible noise from a seed.
+- Stimuli on input ports: `Constant`, `Pulse`, `Sinusoid`, `TimeSeries` and `Function`, with
+  per-node weights, their values as simulation parameters.
+- Warm-up, continuation from a final state, reproducible noise from a seed. One simulation
+  clock, `t = 0` at the end of the warm-up, which a continued run continues, time labels
+  included.
 - `simulate(parameters=...)`: overrides that `jax.vmap` and `jax.grad` reach.
 - Models: Wilson–Cowan, Jansen–Rit, reduced Wong–Wang, Montbrió–Pazó–Roxin, linear; trained
   `DeterministicRNN` and `RSSM` read from the trained-model file format.

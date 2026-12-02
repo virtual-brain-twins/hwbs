@@ -10,6 +10,7 @@ time step. A [`Network`](#hwbs.Network) joins subnetworks and runs them.
         - set_post
         - set_state_noise
         - set_input_noise
+        - set_stimuli
         - set_monitors
 
 ::: hwbs.Network

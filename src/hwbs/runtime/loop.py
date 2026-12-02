@@ -98,11 +98,14 @@ def _superstep(
     """Advance by one superstep of `plan.superstep` base ticks; `i` counts supersteps, and
     `draws` holds this superstep's noise."""
     subnets = state.subnets
+    # Only stimuli read the simulation clock; a network without any never computes it.
+    stimulated = any(sp.stimuli for sp in plan.subnets)
     for p in range(plan.superstep):
         # The firing set of each tick is static, so this is straight-line code. Every
         # subnetwork firing on the tick reads the same incoming state, which is what makes the
         # result independent of declaration order.
         tick = state.n + p
+        clock = tick - state.origin if stimulated else None
         incoming = subnets
         updated = {}
         for sp in plan.subnets:
@@ -113,7 +116,7 @@ def _superstep(
                 None if eta is None else eta[q] for eta in draws.get(sp.name, (None, None, None))
             )
             x, y = step_subnetwork(
-                plan, sp, params, offsets, incoming, tick, p, eta_state, eta_input, eps
+                plan, sp, params, offsets, incoming, tick, clock, p, eta_state, eta_input, eps
             )
             previous = incoming[sp.name]
             # Absolute index of the sample just produced, on the subnetwork's own grid, and its
@@ -141,7 +144,7 @@ def _superstep(
                 x=x, history=buffer, derived=derived, monitors=monitors, key=previous.key
             )
         subnets = {**incoming, **updated}
-    return SimState(subnets=subnets, n=state.n + plan.superstep), outputs
+    return SimState(subnets=subnets, n=state.n + plan.superstep, origin=state.origin), outputs
 
 
 def _feed_monitors(

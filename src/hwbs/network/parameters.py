@@ -1,9 +1,10 @@
 """`simulate(parameters=...)`: the configured Params with some leaves replaced.
 
 The overrides are given in user units, under the names the spec uses -- `parameters`,
-`state_noise` and `input_noise` of a subnetwork by name, and `weights`, `delays`, `lengths` and
-`velocity` of a connection by the handle `connect()` returned -- and are converted here into
-the `Params` the runtime takes. Everything not named keeps its configured value.
+`state_noise` and `input_noise` of a subnetwork by name, `weights`, `delays`, `lengths` and
+`velocity` of a connection by the handle `connect()` returned, and `weights`, the parameters and
+a series' `values` of a stimulus by the stimulus itself -- and are converted here into the
+`Params` the runtime takes. Everything not named keeps its configured value.
 
 A sparse connection takes its per-edge quantities edge by edge, `(nnz,)` in the canonical order
 of `connectivity/sparse.py`; a scipy sparse `weights` replaces the pattern, on the host, within
@@ -30,9 +31,18 @@ from hwbs.connectivity import delays, sparse
 from hwbs.connectivity.connection import Connection
 from hwbs.errors import ConfigurationError, PortError
 from hwbs.models.params import warn_out_of_range
-from hwbs.network.plan import ConnectionParams, ConnectionPlan, NetworkPlan, Params, SubnetParams
+from hwbs.network.plan import (
+    ConnectionParams,
+    ConnectionPlan,
+    NetworkPlan,
+    Params,
+    StimulusParams,
+    SubnetParams,
+)
 from hwbs.network.subnetwork import Subnetwork
 from hwbs.runtime.state import float_dtype
+from hwbs.stimuli.base import Stimulus
+from hwbs.stimuli.series import TimeSeries
 from hwbs.typing import Array, ArrayLike
 
 SUBNETWORK_KEYS = ("parameters", "state_noise", "input_noise")
@@ -74,10 +84,21 @@ def override(
                 raise ConfigurationError(f"parameters= names {key.label}, not part of this network")
             cp = net.connections[k]
             connection_params[k] = _connection(key, cp, net, connection_params[k], value)
+        elif isinstance(key, Stimulus):
+            owner = next((s for s in subnets if any(st is key for st in s.stimuli)), None)
+            if owner is None:
+                raise ConfigurationError(
+                    f"parameters= names {key!r}, which is not set on any subnetwork of this network"
+                )
+            k = next(k for k, st in enumerate(owner.stimuli) if st is key)
+            current = subnet_params[owner.name]
+            stimuli = list(current.stimuli)
+            stimuli[k] = _stimulus(key, owner, k, stimuli[k], value)
+            subnet_params[owner.name] = replace(current, stimuli=tuple(stimuli))
         else:
             raise TypeError(
-                "parameters= is keyed by subnetwork name or by the connection connect() "
-                f"returned, got {key!r}"
+                "parameters= is keyed by subnetwork name, by the connection connect() "
+                f"returned, or by a stimulus, got {key!r}"
             )
     return Params(subnets=subnet_params, connections=tuple(connection_params))
 
@@ -134,7 +155,47 @@ def _subnetwork(
         column = model.input_ports.index(port)
         sigma_in = sigma_in.at[:, column].set(_amplitude(v, s.size, here))
 
-    return SubnetParams(theta=theta, sigma=sigma, sigma_in=sigma_in)
+    return replace(current, theta=theta, sigma=sigma, sigma_in=sigma_in)
+
+
+def _stimulus(
+    st: Stimulus, s: Subnetwork, k: int, current: StimulusParams, value: object
+) -> StimulusParams:
+    where = f"parameters[{st!r} of subnetwork '{s.name}']"
+    allowed = ("weights", *st.param_spec, *(("values",) if isinstance(st, TimeSeries) else ()))
+    entries = _entries(value, allowed, where)
+    result = current
+    if "weights" in entries:
+        result = replace(
+            result, weights=_per_node(entries["weights"], s.size, f"{where}['weights']")
+        )
+        _finite(entries["weights"], f"{where}['weights']")
+    theta = dict(result.theta)
+    for name in st.param_spec:
+        if name in entries:
+            here = f"{where}['{name}']"
+            theta[name] = _per_node(entries[name], s.size, here)
+            _finite(entries[name], here, unbounded=name in st.unbounded)
+    result = replace(result, theta=theta)
+    if "values" in entries:
+        here = f"{where}['values']"
+        assert current.values is not None
+        values = jnp.asarray(entries["values"], dtype=float_dtype())
+        if values.shape != current.values.shape:
+            raise ConfigurationError(
+                f"{here} has shape {values.shape}; expected {current.values.shape}, the shape "
+                "the series was set with"
+            )
+        _finite(entries["values"], here)
+        result = replace(result, values=values)
+    return result
+
+
+def _finite(value: object, where: str, unbounded: bool = False) -> None:
+    if (v := _concrete(value)) is not None and not np.all(
+        np.isfinite(v) | (unbounded & (v == np.inf))
+    ):
+        raise ConfigurationError(f"{where} must be finite")
 
 
 def _connection(

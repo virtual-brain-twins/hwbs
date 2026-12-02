@@ -19,6 +19,7 @@ from hwbs.monitors.base import Monitor
 from hwbs.monitors.temporal import resolve_timing
 from hwbs.noise import amplitude, state_variable
 from hwbs.ports import Post, PostFn, resolve_post
+from hwbs.stimuli.base import Resolved, Stimulus
 from hwbs.timegrid import as_time, format_ms
 from hwbs.typing import ArrayLike, PortName, Time
 
@@ -101,6 +102,8 @@ class Subnetwork:
         self._posts: dict[PortName, PostFn | None] = {}
         self._state_noise: dict[str, np.ndarray] = {}
         self._input_noise: dict[PortName, np.ndarray] = {}
+        self._stimuli: tuple[Stimulus, ...] = ()
+        self._resolved: tuple[Resolved, ...] = ()  # aligned with _stimuli
         self._network: Network | None = None
         # Bumped by every mutation, so a network knows when its cached plan is stale.
         self._revision = 0
@@ -167,6 +170,10 @@ class Subnetwork:
         port, in the units of the port."""
         return MappingProxyType(self._input_noise)
 
+    @property
+    def stimuli(self) -> tuple[Stimulus, ...]:
+        return self._stimuli
+
     def set_monitors(self, *monitors: Monitor) -> None:
         """Replace the monitor list, of monitors from `hwbs.monitors`. Port names and time steps
         are checked here."""
@@ -180,6 +187,44 @@ class Subnetwork:
             select.resolve(monitor.ports, monitor.reduce_ports, self._model.output_ports, where)
             resolve_timing(monitor, self._dt, where)
         self._monitors = tuple(monitors)
+        self._revision += 1
+
+    def set_stimuli(self, *stimuli: Stimulus) -> None:
+        """Replace the stimulus list, of stimuli from `hwbs.stimuli`.
+
+        Each adds `weights[i] * f_i(t)` to its input port of node `i`, summed with the couplings
+        into the port before its `set_post` transformation. Several on one port add up. Ports,
+        shapes and time steps are checked here. A stimulus object belongs to one subnetwork:
+        it is the key by which `simulate(parameters=...)` overrides its values.
+        """
+        resolved = []
+        for k, stimulus in enumerate(stimuli):
+            if not isinstance(stimulus, Stimulus):
+                raise TypeError(
+                    f"subnetwork '{self._name}': stimulus {k} is a {type(stimulus).__name__}, "
+                    "not a stimulus"
+                )
+            where = f"stimulus {k} of subnetwork '{self._name}', {stimulus!r}"
+            if stimulus._owner is not None and stimulus._owner is not self:
+                raise ConfigurationError(
+                    f"{where}: already set on subnetwork '{stimulus._owner.name}'; a stimulus "
+                    "belongs to one subnetwork, since it is the key of its parameters= "
+                    "overrides. Make another for this one"
+                )
+            if any(other is stimulus for other in stimuli[:k]):
+                raise ConfigurationError(f"{where}: listed more than once")
+            if stimulus.port not in self._model.input_ports:
+                raise PortError(
+                    f"{where}: '{stimulus.port}' not among the input ports "
+                    f"{list(self._model.input_ports)}"
+                )
+            resolved.append(stimulus._resolve(self._size, self._dt, where))
+        for stimulus in self._stimuli:
+            stimulus._owner = None
+        for stimulus in stimuli:
+            stimulus._owner = self
+        self._stimuli = tuple(stimuli)
+        self._resolved = tuple(resolved)
         self._revision += 1
 
     def connect(

@@ -14,7 +14,7 @@ from fractions import Fraction
 import numpy as np
 
 from hwbs.errors import ConfigurationError, RateError
-from hwbs.typing import Time
+from hwbs.typing import Array, Time
 
 
 def as_time(value: Time, what: str, *, allow_zero: bool = False) -> Fraction:
@@ -92,3 +92,13 @@ def grid_times(n: int, step: Fraction, offset: Fraction = Fraction(0)) -> np.nda
     k = np.arange(1, n + 1, dtype=np.int64)
     numerator = k * (step.numerator * offset.denominator) - offset.numerator * step.denominator
     return numerator / (step.denominator * offset.denominator)
+
+
+def tick_time(clock: Array, dt_base: Fraction, dtype: np.dtype) -> Array:
+    """`clock * dt_base` in ms, traced: the float nearest the exact time of `clock` base ticks.
+
+    Scaling the integer first and dividing once rounds a single time, so that a grid time given
+    as a decimal elsewhere -- an onset of `0.3` -- compares equal to it. Exact while
+    `clock * numerator` fits the float's mantissa: 2^53 at float64, 2^24 at float32.
+    """
+    return (clock * dt_base.numerator).astype(dtype) / dt_base.denominator

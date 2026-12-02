@@ -5,6 +5,7 @@ from fractions import Fraction
 from typing import Any
 
 import jax
+import numpy as np
 
 from hwbs import timegrid
 from hwbs.connectivity.connection import Connection
@@ -172,22 +173,27 @@ class Network:
                 delays read is taken to have rested at this state. Exactly one of `init` and
                 `state` is given.
             state: The `final_state` of an earlier result, to continue it: history, noise
-                streams and monitors included, so a run split in two equals the run in one.
+                streams, monitors and the simulation clock included, so a run split in two
+                equals the run in one, and its time labels continue where the first stopped.
             history: With `init`, the past of the observables by subnetwork name, instead of
                 the resting one: `(horizon, n_nodes, n_output_ports)` in time order, its last
                 entry at t = 0. A wrong shape is reported with the expected one.
             key: Seeds the noise; a JAX PRNG key or an integer. Defaults to a fixed seed, so
                 runs are reproducible. Goes with `init`; a `state` carries its own streams.
             warmup: Run this long first, ms, and record nothing. Monitors run through it, so a
-                stateful one (`Bold`) starts the recorded run past its own transient.
+                stateful one (`Bold`) starts the recorded run past its own transient. From
+                `init`, the simulation clock reads `t = 0` at its end, so stimuli see the
+                warm-up at negative times.
             parameters: Overrides for this run only, in the units of the spec. By subnetwork
                 name, a dict with any of `'parameters'` (model parameters by name),
                 `'state_noise'` and `'input_noise'` (sigma by the name given to
                 `set_state_noise` / `set_input_noise`; only amplitudes change: whether a
                 subnetwork draws is fixed by the spec). By the connection `connect()`
                 returned, a dict with any of `'weights'`, `'delays'` (ms), `'lengths'` and
-                `'velocity'`. The values may be JAX tracers, so this is the route to sweeps
-                with `vmap` and gradients with `grad`. Delays must stay within the
+                `'velocity'`. By a stimulus given to `set_stimuli`, a dict with any of
+                `'weights'`, its parameters by name, and `'values'` for a `TimeSeries`. The
+                values may be JAX tracers, so this is the route to sweeps with `vmap` and
+                gradients with `grad`. Delays must stay within the
                 connection's `max_delay`, checked here unless traced. A sparse connection
                 takes per-edge values `(nnz,)` in the order of `connection.edges`; a scipy
                 sparse `weights` replaces the pattern, with rows no wider than `max_fan_in`.
@@ -207,21 +213,25 @@ class Network:
             connections = ordered_connections(self._subnets, self._connections)
             params = override(net, params, self._subnets, connections, parameters)
 
+        warmup_ticks = plan.n_warmup * net.superstep
         if init is not None:
-            start = initial_state(net, params, init, history, key)
+            # The clock starts at the end of the warm-up, so the recording starts at t = 0.
+            start = initial_state(net, params, init, history, key, origin=warmup_ticks)
+            elapsed = Fraction(0)
         else:
             assert state is not None
             start = check_state(net, state)
+            elapsed = _elapsed(start, warmup_ticks) * net.dt_base
 
         if plan.n_warmup:
             start = loop.advance(net, plan.n_warmup, params, start)
         final, outputs = loop.record(net, plan.run, params, start)
 
-        # A sample is labelled by its window's reference point: the step completing it, less the
-        # lookahead.
+        # A sample is labelled by its window's reference point on the simulation clock: the step
+        # completing it, less the lookahead.
         series = {
             sp.name: tuple(
-                Series(time=timegrid.grid_times(n, mp.dt, offset=mp.ahead), data=data)
+                Series(time=timegrid.grid_times(n, mp.dt, offset=mp.ahead - elapsed), data=data)
                 for mp, n, data in zip(sp.monitors, n_samples, outputs[sp.name], strict=True)
             )
             for sp, n_samples in zip(net.subnets, plan.run.n_samples, strict=True)
@@ -251,3 +261,18 @@ class Network:
 
     def __repr__(self) -> str:
         return f"Network([{', '.join(repr(s.name) for s in self._subnets)}])"
+
+
+def _elapsed(state: SimState, warmup_ticks: int) -> int:
+    """Where on the simulation clock a run continued from `state` starts recording, in base
+    ticks: the labels need it on the host, as an integer."""
+    try:
+        n = int(np.asarray(state.n))
+        origin = int(np.asarray(state.origin))
+    except (jax.errors.TracerArrayConversionError, jax.errors.ConcretizationTypeError):
+        raise NotImplementedError(
+            "simulate(state=...) with a traced state: the time labels of a continued run "
+            "follow the clock the state carries, which is not known while it is traced. "
+            "Continue from a concrete state, or start from init="
+        ) from None
+    return n + warmup_ticks - origin

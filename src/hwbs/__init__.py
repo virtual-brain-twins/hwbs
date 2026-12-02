@@ -1,6 +1,6 @@
 """hwbs — whole-brain simulations with heterogeneous models."""
 
-from hwbs import models, monitors
+from hwbs import models, monitors, stimuli
 from hwbs.connectivity import coupling
 from hwbs.errors import ConfigurationError, ParameterRangeWarning, PortError, RateError
 from hwbs.models import ContinuousModel, DiscreteModel, ParamSpec
@@ -22,4 +22,5 @@ __all__ = [
     "coupling",
     "models",
     "monitors",
+    "stimuli",
 ]

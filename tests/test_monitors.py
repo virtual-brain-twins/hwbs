@@ -184,9 +184,9 @@ class TestTemporalAverageContinuation:
         second = net.simulate(state=first.final_state, T=2.0)["lin"]
         for a, b, c in zip(long, first["lin"], second, strict=True):
             np.testing.assert_array_equal(a.data, np.concatenate([b.data, c.data]))
-            # Labels are relative to each run's start: shifted by T, they continue the first
-            # run's with no gap and no overlap.
-            np.testing.assert_allclose(a.time, np.concatenate([b.time, c.time + 2.0]), rtol=1e-15)
+            # The second run's labels continue the first's on the simulation clock, with no gap
+            # and no overlap.
+            np.testing.assert_array_equal(a.time, np.concatenate([b.time, c.time]))
 
     def test_warmup_is_a_discarded_run(self):
         net = _network(self.MON())

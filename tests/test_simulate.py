@@ -142,7 +142,10 @@ class TestContinuation:
             long.final_state.subnets["lin"].x, second.final_state.subnets["lin"].x
         )
         assert int(second.final_state.n) == int(long.final_state.n) == 60
-        np.testing.assert_array_equal(second["lin"][0].time, first["lin"][0].time)
+        # The labels continue too: the two parts are labelled as the long run is.
+        np.testing.assert_array_equal(
+            np.concatenate([first["lin"][0].time, second["lin"][0].time]), long["lin"][0].time
+        )
 
     def test_warmup_is_a_discarded_run(self):
         net = wc_network(P=[0.5, 1.25, 2.0])

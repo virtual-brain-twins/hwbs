@@ -84,6 +84,32 @@ the reverse. No bridge delivers a value from later than the reader's own time.
 All noise is drawn from `simulate(key=...)`, which defaults to a fixed seed. A run continued
 from its `final_state` equals the same run done in one go, noise included.
 
+## Stimuli
+
+A [stimulus](reference/api/stimuli.md) is a known signal of time added to an input port, set
+with `Subnetwork.set_stimuli`. It names its port as a monitor does:
+
+```python
+from hwbs.stimuli import Constant, Pulse
+
+pulse = Pulse("u_e", amplitude=50.0, onset=200.0, duration=10.0, weights=mask)
+cortex.set_stimuli(Constant("u_e", value=drive), pulse)
+```
+
+- **It is summed with the couplings** into the port, before `set_post`, and read at the start
+  of each step as they are. It behaves the same on continuous- and discrete-time models.
+- **Which nodes:** node `i` receives `weights[i] * f_i(t)`. `weights` is a scalar or one value
+  per node, 1 by default, and a node with weight 0 is not stimulated. The parameters of the time
+  course `f` may also differ by node, as a per-node onset does.
+- **The time courses** are `Constant`, `Pulse` (a single pulse or a train), `Sinusoid`,
+  `TimeSeries` (samples, read through a bridge and zero outside them) and `Function`, any JAX
+  function of `t`.
+- **Its values are simulation parameters:** `simulate(parameters={pulse: {"amplitude": 80.0}})`
+  overrides them without recompiling, and they can be swept with `vmap` and differentiated.
+
+Stimuli run on the simulation clock: `t = 0` at the start of the recording, negative during
+the warm-up (see [Running](#running)).
+
 ## Monitors
 
 A [monitor](reference/api/monitors.md) reduces the observables over ports (`reduce_ports`),
@@ -105,6 +131,9 @@ dropping the axes they do not have.
 - **Warm-up** runs the network before `t = 0` and keeps no output. Monitors keep running
   through it, so `Bold` starts the recording already settled.
 - **Continuing.** `simulate(state=res.final_state, T=...)` picks a run up where it stopped.
+- **The clock.** Time labels and stimuli share one clock: `t = 0` at the start of the recording
+  of the run begun from `init=`, so a warm-up runs at negative times. A continued run continues
+  the clock, and its labels start where the previous run's ended.
 - **Sweeps and gradients.** `simulate(parameters=...)` overrides model parameters, weights,
   delays and noise amplitudes for one run, in the spec's units. The values may be JAX
   tracers, so `jax.vmap` and `jax.grad` work through `simulate` itself.
@@ -127,6 +156,7 @@ The [theory](theory/modeling.md) writes the model in symbols. In the code they a
 | $h^m_{post}$ | `Subnetwork.set_post(port, ...)` |
 | $\Sigma_i$ | `Subnetwork.set_state_noise(state_var, sigma=...)` |
 | $\sigma^{in}_{i,m}$ | `Subnetwork.set_input_noise(port, sigma=...)` |
+| $s_{i,m}(t)$ | `Subnetwork.set_stimuli(...)`, with stimuli from `hwbs.stimuli` |
 | $T_w$ | `window=` of a `mean` bridge |
 | $\Delta_{mon}$, $T_{mon}$, $T^{+}_{mon}$ | a monitor's `dt=`, `window=`, `align=` |
 
@@ -134,8 +164,10 @@ The [theory](theory/modeling.md) writes the model in symbols. In the code they a
 
 - **Inputs are frozen across a step.** The input of a step is computed once, at its start,
   and held through the stages of `heun` or `rk4`. Under instantaneous (zero-delay) coupling
-  this costs those methods their order: they converge at first order in the coupling term.
+  this costs those methods their order: they converge at first order in the coupling term. The
+  same holds for a stimulus that varies within a step, while one constant over each step, such
+  as a pulse with its edges on the grid, costs nothing.
 - **A slow subnetwork reading a fast one** is driven, over its whole step, by what the bridge
   returns at the step's start. The error is first order in the slow step.
-- **Not supported:** adaptive time steps, spiking or event-driven models, external stimuli,
-  and running one simulation across several devices.
+- **Not supported:** adaptive time steps, spiking or event-driven models, and running one
+  simulation across several devices.
