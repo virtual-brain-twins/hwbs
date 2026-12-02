@@ -74,11 +74,11 @@ the reverse. No bridge delivers a value from later than the reader's own time.
 
 ## Noise
 
-- **State noise**, `set_state_noise(state_var, sigma)`, enters the state equation. `sigma` is a
+- **State noise**, `set_state_noise(name, sigma=...)`, enters the state equation. `sigma` is a
   diffusion coefficient in [state]·ms^-1/2, so the noise over a fixed interval does not depend on
   `dt`. A continuous-time subnetwork with state noise needs `euler_maruyama` or
   `heun_stochastic`.
-- **Input noise**, `set_input_noise(port, sigma)`, is added to an input port after `set_post`.
+- **Input noise**, `set_input_noise(port, sigma=...)`, is added to an input port after `set_post`.
   It is per step, in the port's units, and only for discrete-time models.
 
 All noise is drawn from `simulate(key=...)`, which defaults to a fixed seed. A run continued
@@ -167,7 +167,7 @@ The [theory](theory/modeling.md) writes the model in symbols. In the code they a
 | $\pi^c_{tgt}$ | `ref_port=` |
 | $h^c_{pre}$ | `coupling=` |
 | $h^m_{post}$ | `Subnetwork.set_post(port, ...)` |
-| $\Sigma_i$ | `Subnetwork.set_state_noise(state_var, sigma=...)` |
+| $\Sigma_i$ | `Subnetwork.set_state_noise(name, sigma=...)` |
 | $\sigma^{in}_{i,m}$ | `Subnetwork.set_input_noise(port, sigma=...)` |
 | $s_{i,m}(t)$ | `Subnetwork.set_stimuli(...)`, with stimuli from `hwbs.stimuli` |
 | $T_w$ | `window=` of a `mean` bridge |
