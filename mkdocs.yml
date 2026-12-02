@@ -30,12 +30,11 @@ nav:
   - Concepts: concepts.md
   - Tutorials:
       - First simulation: tutorials/01_first_simulation.ipynb
-      - Noise, BOLD and warm-up: tutorials/02_noise_and_bold.ipynb
-      - A custom model, two time steps: tutorials/03_custom_model_multirate.ipynb
-      - Sweeps and gradients: tutorials/04_sweeps_and_gradients.ipynb
+      - Simulations with data-driven models: tutorials/02_data_driven_models.ipynb
+      - A custom model: tutorials/03_custom_model.ipynb
+      - "Mixing models: Classic and data-driven models": tutorials/04_mixing_classic_and_data_driven.ipynb
       - "Mixing models: Colored noise": tutorials/05_mixing_models_colored_noise.ipynb
-      - Simulations with data-driven models: tutorials/06_data_driven_models.ipynb
-      - "Mixing models: Classic and data-driven models": tutorials/07_mixing_classic_and_data_driven.ipynb
+      - Sweeps and gradients: tutorials/06_sweeps_and_gradients.ipynb
   - Validation:
       - validation/index.md
       - Two rates, against TVB: validation/01_tvb_hybrid_multirate.ipynb
