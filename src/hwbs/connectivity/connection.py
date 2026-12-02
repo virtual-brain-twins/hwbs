@@ -15,9 +15,9 @@ import scipy.sparse
 
 from hwbs.connectivity import bridge as bridges
 from hwbs.connectivity import select, sparse
-from hwbs.connectivity.coupling import Coupling, Direct
 from hwbs.connectivity.select import PortSelection, Reduction
 from hwbs.connectivity.sparse import Edges
+from hwbs.coupling import Coupling, Direct
 from hwbs.errors import ConfigurationError, PortError
 from hwbs.timegrid import as_time
 from hwbs.typing import ArrayLike, PortName, Time

@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from hwbs.connectivity.connection import Connection
-from hwbs.connectivity.coupling import Coupling
 from hwbs.connectivity.select import Reduction
+from hwbs.coupling import Coupling
 from hwbs.errors import ConfigurationError, PortError
 from hwbs.integrate import STEPPERS, STOCHASTIC, STOCHASTIC_COUNTERPART
 from hwbs.models.base import ContinuousModel, DiscreteModel, validate_model

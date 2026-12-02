@@ -13,8 +13,8 @@ in code:**
   modeling choices. Its §Notation is the authority on symbols.
 - [docs/reference/trained-model-format.md](docs/reference/trained-model-format.md): the file
   format of trained models, owned by hwbs; producers such as ndsr export to it.
-- The public API: the names exported from `hwbs`, `hwbs.models`, `hwbs.monitors` and
-  `hwbs.connectivity.coupling`, and their signatures and semantics.
+- The public API: the names exported from `hwbs`, `hwbs.models`, `hwbs.monitors`,
+  `hwbs.coupling` and `hwbs.stimuli`, and their signatures and semantics.
 
 If the implementation seems to need a change to one of them (a signature that cannot work, a
 semantics that is ambiguous or contradictory), stop and raise it. Flagging a real problem is

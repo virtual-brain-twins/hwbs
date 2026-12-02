@@ -16,7 +16,7 @@ from jax.experimental import sparse as jsparse
 import hwbs
 from hwbs import monitors
 from hwbs.connectivity import sparse
-from hwbs.connectivity.coupling import Difference
+from hwbs.coupling import Difference
 from hwbs.errors import ConfigurationError, PaddingWarning
 from hwbs.models import Linear
 from hwbs.runtime import loop, prologue

@@ -62,7 +62,8 @@ boundary.
 | --- | --- |
 | $f$, $F$, $g$, port and parameter names | `models/` (`library/`; `ann/` for trained models) |
 | turning $f$ into a step of size $\Delta$ | `integrate/` |
-| who talks to whom, how far, how strongly, through what | `connectivity/` |
+| who talks to whom, how far, how strongly | `connectivity/` |
+| what a connection does to the value it carries ($h^c_{pre}$) | `coupling.py` |
 | what a port does with what arrives ($h_{post}$, input noise) | `ports.py`, `noise.py` |
 | what drives a port from outside the network ($s$) | `stimuli/` |
 | node count, per-node $\theta$, method, local clock | `network/subnetwork.py` |

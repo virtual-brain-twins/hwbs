@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Literal
 import jax
 import numpy as np
 
-from hwbs.connectivity.coupling import Coupling
 from hwbs.connectivity.select import PortSelection
+from hwbs.coupling import Coupling
 from hwbs.integrate import Stepper
 from hwbs.models.base import DiscreteModel
 from hwbs.monitors.base import Transform

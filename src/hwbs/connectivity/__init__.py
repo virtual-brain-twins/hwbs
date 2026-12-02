@@ -1,6 +1,5 @@
-"""Who talks to whom, how far, how strongly, and through what."""
+"""Who talks to whom, how far and how strongly."""
 
-from hwbs.connectivity import coupling
 from hwbs.connectivity.connection import Connection
 
-__all__ = ["Connection", "coupling"]
+__all__ = ["Connection"]

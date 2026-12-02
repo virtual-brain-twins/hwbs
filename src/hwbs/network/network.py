@@ -9,8 +9,8 @@ import numpy as np
 
 from hwbs import timegrid
 from hwbs.connectivity.connection import Connection
-from hwbs.connectivity.coupling import Coupling
 from hwbs.connectivity.select import Reduction
+from hwbs.coupling import Coupling
 from hwbs.errors import ConfigurationError
 from hwbs.network.compile import compile_network, complete, ordered_connections
 from hwbs.network.parameters import override

@@ -1,7 +1,6 @@
 """hwbs — whole-brain simulations with heterogeneous models."""
 
-from hwbs import models, monitors, stimuli
-from hwbs.connectivity import coupling
+from hwbs import coupling, models, monitors, stimuli
 from hwbs.errors import ConfigurationError, ParameterRangeWarning, PortError, RateError
 from hwbs.models import ContinuousModel, DiscreteModel, ParamSpec
 from hwbs.network import Network, Subnetwork
