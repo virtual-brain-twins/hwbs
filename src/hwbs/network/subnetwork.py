@@ -290,7 +290,7 @@ class Subnetwork:
                 patterns through `simulate(parameters=...)`.
 
         Returns:
-            The connection: the handle by which `simulate(parameters=...)` overrides its
+            The connection, the handle by which `simulate(parameters=...)` overrides its
             weights and delays.
         """
         label = f"intra-connection {len(self._connections)} of subnetwork '{self._name}'"

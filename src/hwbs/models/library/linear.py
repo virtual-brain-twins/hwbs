@@ -20,6 +20,11 @@ class Linear(ContinuousModel):
 
     Every state variable is also an input port, entering its own equation additively, and an
     output port.
+
+    Args:
+        A: The `(d_x, d_x)` matrix, 1/ms.
+        state_vars: The `d_x` names of the state variables, which also name the ports. Defaults
+            to `x` for a 1x1 `A`, else `x0`, `x1`, ...
     """
 
     def __init__(

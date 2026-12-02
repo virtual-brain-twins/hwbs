@@ -1,4 +1,4 @@
-"""The cells of trained models (docs/reference/trained-model-format.md §5.3).
+"""The cells of trained models.
 
 A cell maps the cell input `v` and a recurrent state `x` to the next state, `x' = cell(v, x)`;
 the LSTM also carries a cell state `c`. A cell knows its sizes, `d_x` and `d_v`, from its arrays,

@@ -8,6 +8,7 @@ use_directory_urls: false
 
 theme:
   name: material
+  custom_dir: overrides
   features:
     - navigation.sections
     - navigation.top
@@ -29,6 +30,7 @@ nav:
   - Home: index.md
   - Concepts: concepts.md
   - Tutorials:
+      - tutorials/index.md
       - First simulation: tutorials/01_first_simulation.ipynb
       - Simulations with data-driven models: tutorials/02_data_driven_models.ipynb
       - A custom model: tutorials/03_custom_model.ipynb
@@ -92,7 +94,12 @@ plugins:
         python:
           paths: [src]
           options:
+            extensions:
+              - scripts/docs_model_tables.py:ModelTables
             docstring_style: google
+            docstring_options:
+              # A Returns: section is one value whose text may wrap, not one item per line.
+              returns_multiple_items: false
             show_root_heading: true
             show_root_full_path: false
             show_source: false
@@ -105,6 +112,9 @@ plugins:
             filters: ["!^_"]
             heading_level: 2
             show_labels: false
+            # An attribute's value is its source, `final_state = final_state`; what it holds is
+            # for its docstring to say.
+            show_attribute_values: false
 
 validation:
   links:

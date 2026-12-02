@@ -1,6 +1,5 @@
-"""What the model types of trained models share (trained-model-format.md §4, §5.2, §10): the
-interface given by the columns, the intrinsic `dt`, and the scaling between physical units and
-the network's own.
+"""What the model types of trained models share: the interface given by the columns, the
+intrinsic `dt`, and the scaling between physical units and the network's own.
 
 Scaling happens inside `step` and `observe`, so ports, theta and the input-noise amplitude are
 all in physical units, as modeling.md requires.
@@ -27,9 +26,9 @@ TRANSFORMS = ("identity", "exp")
 
 @dataclass(frozen=True)
 class Column:
-    """One named scalar quantity of a model's interface, in physical units (§4): an input port,
-    an output port or a parameter. `min` and `max` are the range of the training data, for
-    inputs and parameters; a parameter's range becomes its `ParamSpec.range`."""
+    """One named scalar quantity of a model's interface, in physical units: an input port, an
+    output port or a parameter. `min` and `max` are the range of the training data, for inputs
+    and parameters; a parameter's range becomes its `ParamSpec.range`."""
 
     name: str
     units: str = ""
@@ -58,7 +57,7 @@ class Column:
 
 @dataclass(frozen=True, eq=False, init=False)
 class Scaling:
-    """An elementwise affine map between physical units and the network's (§5.2): inputs and
+    """An elementwise affine map between physical units and the network's: inputs and
     parameters enter as `(v - mu) / sd`, and the network's observables leave as `mu + sd o`.
     `mu` and `sd` are 1-D, of the same size, and `sd` is positive."""
 
@@ -215,7 +214,7 @@ class TrainedModel(DiscreteModel):
         return scaling
 
     def _cell_input(self, u: Array, theta: Theta, like: Array) -> Array:
-        """`[I~, theta~]`: inputs and parameters z-scored (§5.2)."""
+        """`[I~, theta~]`: inputs and parameters z-scored."""
         dtype = like.dtype
         if self.param_spec:
             th = jnp.stack([jnp.asarray(theta[name], dtype=dtype) for name in self.param_spec])
@@ -224,7 +223,7 @@ class TrainedModel(DiscreteModel):
         return jnp.concatenate([self.input_scaling.scale(u), self.parameter_scaling.scale(th)])
 
     def _output(self, o: Array) -> Array:
-        """`y = T(mu + sd o)` (§5.2)."""
+        """`y = T(mu + sd o)`."""
         y = self.observable_scaling.unscale(o)
         if not self._exp.any():
             return y

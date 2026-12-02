@@ -134,9 +134,12 @@ Documentation lives as close to the code as possible:
 - how an algorithm works goes in its module's docstring;
 - these pages hold only what spans modules.
 
-The API reference is generated from the docstrings. The tutorials in `docs/tutorials/` are
-stored without outputs and executed on every build. `mkdocs build --strict` runs in
-`check.sh`, so a broken link, an undocumented argument or a failing tutorial fails it.
+The API reference is generated from the docstrings. A library model's state variables, ports
+and parameter table are added to its docstring at build time, from the class itself
+(`scripts/docs_model_tables.py`). `overrides/` holds the one theme override, the download
+button of a notebook page. The tutorials in `docs/tutorials/` are stored without outputs and
+executed on every build. `mkdocs build --strict` runs in `check.sh`, so a broken link, an
+undocumented argument or a failing tutorial fails it.
 
 The validation notebooks in `docs/validation/` need TVB, so they are stored with their
 outputs and re-run by hand (the command is on their [index page](validation/index.md)) after a

@@ -91,7 +91,7 @@ class Network:
             weights: `(n_target, n_source)`, indexed `[to, from]`; dense or scipy sparse.
 
         Returns:
-            The connection: the handle by which `simulate(parameters=...)` overrides its
+            The connection, the handle by which `simulate(parameters=...)` overrides its
             weights and delays.
         """
         where = f"connection {len(self._connections)} of the network"

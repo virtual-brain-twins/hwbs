@@ -1,6 +1,6 @@
-"""Dense layers and MLPs (trained-model-format.md §5.1), and the conventions every part of a
-trained model shares: its arrays are float64 NumPy constants, read-only, cast to the precision of
-the state where they are used; and it checks its own arrays when it is built.
+"""Dense layers and MLPs, and the conventions every part of a trained model shares: its arrays
+are float64 NumPy constants, read-only, cast to the precision of the state where they are used;
+and it checks its own arrays when it is built.
 
 A part names its arrays in errors by the keys a file gives them. The reader sets each part's
 `name` to its prefix in the file (`cell`, `observation`, ...), so an error names the entry at
@@ -69,7 +69,7 @@ def check_shape(what: str, array: np.ndarray, shape: tuple[int, ...], meaning: s
 
 @dataclass(frozen=True, eq=False, init=False)
 class MLP:
-    """Dense layers `W v + b`, each followed by `activation` except the last (§5.1).
+    """Dense layers `W v + b`, each followed by `activation` except the last.
 
     `layers` is a sequence of `(W, b)` pairs, `W` of shape `(out, in)` and `b` of shape `(out,)`,
     each layer taking as many inputs as the one before gives. With one layer, the MLP is affine.

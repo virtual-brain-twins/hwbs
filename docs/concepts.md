@@ -122,7 +122,7 @@ dropping the axes they do not have.
 
 ## Running
 
-`net.simulate(T, init=..., warmup=...)` returns a [`Result`](reference/api/results.md):
+`net.simulate(T=..., init=..., warmup=...)` returns a [`Result`](reference/api/results.md):
 `res["cortex"][0]` is the first monitor of subnetwork `cortex`, with `.time` and `.data`.
 
 - **Compilation.** The first run of a network compiles. A later run with the same `T` and

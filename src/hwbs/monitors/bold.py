@@ -1,18 +1,7 @@
 """The BOLD monitor: Balloon-Windkessel haemodynamics driven by the reduced observables.
 
-Per node and channel, the reduced observable `u` drives a vasodilatory signal `s`, blood inflow
-`f`, venous volume `v` and deoxyhaemoglobin content `q` (Friston et al. 2000, with the log-space
-states of Stephan et al. 2007, which keep `f`, `v` and `q` positive):
-
-    ds/dt     = efficacy u - kappa s - gamma (f - 1)
-    d ln f/dt = s / f
-    d ln v/dt = (f - v^(1/alpha)) / (tau v)
-    d ln q/dt = (f E(f) / rho - v^(1/alpha) q / v) / (tau q),   E(f) = 1 - (1 - rho)^(1/f)
-
-    BOLD      = v0 (k1 (1 - q) + k2 (1 - q / v) + k3 (1 - v))
-
-Time is in ms, so the rates carry ms: the literature's kappa = 0.65 s^-1 is 0.65e-3 ms^-1,
-gamma = 0.41 s^-2 is 0.41e-6 ms^-2, and an efficacy of 1 s^-2 per unit of `u` is 1e-6 ms^-2.
+The equations are in the docstring of `Bold`. The states `f`, `v` and `q` are integrated in log
+space (Stephan et al. 2007), which keeps them positive.
 
 The state starts at rest, s = 0 and f = v = q = 1 -- all zero in log space -- whatever the
 network's initial state: the steady state for a constant input need not exist, the input being
@@ -106,11 +95,40 @@ class Bold(Monitor):
     """The BOLD signal of the reduced observables, averaged over `window` and emitted every
     `dt` ms: the temporal average with a Balloon-Windkessel stage ahead of it.
 
-    `ports`, `dt`, `window`, `align` and `reduce_ports` are those of `TemporalAverage`; `dt`
-    is the repetition time. Each channel drives haemodynamics of its own, which start at rest:
-    a `warmup` in `simulate` carries them past their initial transient. The keyword
-    arguments are the haemodynamic constants of the module docstring, in ms units; `k1`, `k2`,
-    `k3` default to `7 rho`, `2` and `2 rho - 0.2`.
+    Per node and channel, the reduced observable `u` drives a vasodilatory signal `s`, blood
+    inflow `f`, venous volume `v` and deoxyhaemoglobin content `q` (Friston et al. 2000):
+
+            ds/dt = efficacy u - kappa s - gamma (f - 1)
+            df/dt = s
+        tau dv/dt = f - v^(1/alpha)
+        tau dq/dt = f E(f) / rho - v^(1/alpha) q / v,    E(f) = 1 - (1 - rho)^(1/f)
+
+             BOLD = v0 (k1 (1 - q) + k2 (1 - q / v) + k3 (1 - v))
+
+    Each channel drives haemodynamics of its own, which start at rest, `s = 0` and
+    `f = v = q = 1`: a `warmup` in `simulate` carries them past their initial transient.
+
+    Time is in ms, so the rates carry ms: the literature's `kappa = 0.65 s^-1` is
+    `0.65e-3 ms^-1`, `gamma = 0.41 s^-2` is `0.41e-6 ms^-2`, and an efficacy of `1 s^-2` per
+    unit of `u` is `1e-6 ms^-2`.
+
+    Args:
+        ports: The output port(s) recorded, as for `TemporalAverage`.
+        dt: The repetition time, ms.
+        window: The averaging window, ms; defaults to `dt`.
+        align: Where the window sits relative to the label, as for `TemporalAverage`.
+        reduce_ports: How the ports combine into channels, as for `TemporalAverage`.
+        efficacy: The efficacy with which `u` drives the vasodilatory signal, ms^-2 per unit
+            of `u`.
+        kappa: The rate of decay of the vasodilatory signal, ms^-1.
+        gamma: The rate of the autoregulatory feedback from blood flow, ms^-2.
+        tau: The haemodynamic transit time, ms.
+        alpha: Grubb's exponent, the stiffness of the venous balloon.
+        rho: The resting oxygen extraction fraction, below 1.
+        v0: The resting venous blood volume fraction.
+        k1: The coefficient of `1 - q`; defaults to `7 rho`.
+        k2: The coefficient of `1 - q / v`; defaults to `2`.
+        k3: The coefficient of `1 - v`; defaults to `2 rho - 0.2`.
     """
 
     def __init__(

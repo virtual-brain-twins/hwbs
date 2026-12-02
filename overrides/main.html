@@ -1,0 +1,12 @@
+{#- mkdocs-jupyter sets page.nb_url for a notebook page (include_source); Material does not show
+    it, so a download button is added here, beside the page's other actions. -#}
+{% extends "base.html" %}
+
+{% block content %}
+  {% if page.nb_url %}
+    <a href="{{ page.nb_url }}" title="Download the notebook" class="md-content__button md-icon" download>
+      {% include ".icons/material/download.svg" %}
+    </a>
+  {% endif %}
+  {{ super() }}
+{% endblock %}

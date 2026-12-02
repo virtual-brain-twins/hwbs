@@ -21,25 +21,20 @@ variables, ports and parameters. Library models are in `hwbs.models`.
 
 ::: hwbs.models.WilsonCowan
     options:
-      members: [state_vars, input_ports, output_ports, param_spec]
-      show_if_no_docstring: true
+      members: false
 
 ::: hwbs.models.JansenRit
     options:
-      members: [state_vars, input_ports, output_ports, param_spec]
-      show_if_no_docstring: true
+      members: false
 
 ::: hwbs.models.ReducedWongWang
     options:
-      members: [state_vars, input_ports, output_ports, param_spec]
-      show_if_no_docstring: true
+      members: false
 
 ::: hwbs.models.MontbrioPazoRoxin
     options:
-      members: [state_vars, input_ports, output_ports, param_spec]
-      show_if_no_docstring: true
+      members: false
 
 ::: hwbs.models.Linear
     options:
-      members: [state_vars, input_ports, output_ports, param_spec]
-      show_if_no_docstring: true
+      members: false
