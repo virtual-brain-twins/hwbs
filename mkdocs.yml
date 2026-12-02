@@ -34,6 +34,8 @@ nav:
       - A custom model, two time steps: tutorials/03_custom_model_multirate.ipynb
       - Sweeps and gradients: tutorials/04_sweeps_and_gradients.ipynb
       - "Mixing models: Colored noise": tutorials/05_mixing_models_colored_noise.ipynb
+      - Simulations with data-driven models: tutorials/06_data_driven_models.ipynb
+      - "Mixing models: Classic and data-driven models": tutorials/07_mixing_classic_and_data_driven.ipynb
   - Validation:
       - validation/index.md
       - Two rates, against TVB: validation/01_tvb_hybrid_multirate.ipynb

@@ -65,7 +65,7 @@ res["cortex"][0].data.shape                    # (1000, 8, 1): time, nodes, chan
 ## Next
 
 - [Concepts](concepts.md): the few ideas the API is built on.
-- [Tutorials](tutorials/01_first_simulation.ipynb): five short notebooks, from a first
+- [Tutorials](tutorials/01_first_simulation.ipynb): seven short notebooks, from a first
   simulation to mixing models.
 - [Validation](validation/index.md): TVB demos rebuilt in hwbs, and compared.
 - [Reference](reference/api/network.md): every public class and argument.
