@@ -1,15 +1,87 @@
-
-
 # hwbs
 
-Heterogeneous Whole Brain Simulations.
+**hwbs** is a simulator of whole-brain network models with heterogeneous nodes. It builds on
+the framework of [The Virtual Brain](https://www.thevirtualbrain.org) (TVB): node models
+coupled through a connectome with conduction delays, and observed through monitors. Its key
+features are:
 
-Simulator aimed at whole-brain models composed of heterogeneous neural mass model. The models are heterogeneous in their form (equations or ANN-based), formalisms (discrete-time or continuous-time models), numerical methods.
+- **Continuous- and discrete-time models**, including models built on trained neural networks.
+- **Any mix in one network**: of these models, of integration methods, and of time steps.
+- **Input and output ports**, through which models of any kind couple in the same way.
+- **Written in [JAX](https://docs.jax.dev)**: a simulation is one compiled function, which
+  runs on CPU or GPU.
+- **Sweeps and gradients** over model parameters, connection weights and delays, with
+  `jax.vmap` and `jax.grad`, without recompiling.
 
+> **Warning:** hwbs is in an early release. Before relying on its results, check them against
+> an established simulator such as TVB, on the closest problem that both can simulate.
 
-## Key design decisions
+## Install
 
-- Using JAX: GPU acceleration, gradients if needed, efficient vmap.
-- Tests in pytest.
-- type annotations everywhere.
+```bash
+pip install git+https://gitlab.ebrains.eu/viktorsip/hwbs.git            # CPU
+pip install "hwbs[cuda] @ git+https://gitlab.ebrains.eu/viktorsip/hwbs.git"  # NVIDIA GPU
+```
 
+hwbs needs Python 3.12 or later.
+
+## Example
+
+A Wilson–Cowan cortex with delays, coupled both ways to a Montbrió–Pazó–Roxin thalamus that
+steps ten times faster:
+
+```python
+import numpy as np
+import hwbs
+from hwbs.models import MontbrioPazoRoxin, WilsonCowan
+from hwbs.monitors import TemporalAverage
+
+rng = np.random.default_rng(0)
+n, m = 8, 2                                    # cortical and thalamic nodes
+
+cortex = hwbs.Subnetwork(WilsonCowan(), name="cortex", size=n, method="heun", dt=0.1)
+cortex.connect(weights=rng.uniform(0, 0.4, (n, n)), source="e", target="e",
+               lengths=rng.uniform(10, 80, (n, n)), velocity=5.0)   # mm, mm/ms
+cortex.set_monitors(TemporalAverage("e", dt=1.0))
+
+thalamus = hwbs.Subnetwork(MontbrioPazoRoxin(), name="thalamus", size=m, method="rk4", dt=0.01)
+thalamus.set_monitors(TemporalAverage("r", dt=1.0))
+
+net = hwbs.Network([cortex, thalamus])
+net.connect(source=(cortex, "e"), target=(thalamus, "Cr"), weights=np.full((m, n), 0.1),
+            bridge="linear")                   # slow -> fast: interpolate
+net.connect(source=(thalamus, "r"), target=(cortex, "e"), weights=np.full((n, m), 1.0),
+            bridge="mean")                     # fast -> slow: average over the slow step
+
+res = net.simulate(init={"cortex": "zeros", "thalamus": "zeros"}, T=1000.0)   # ms
+res["cortex"][0].data.shape                    # (1000, 8, 1): time, nodes, channels
+```
+
+## Documentation
+
+- [Concepts](docs/concepts.md): the few ideas the API is built on.
+- [Theory](docs/theory.md): the mathematical model being simulated.
+- [Tutorials](docs/tutorials/index.md): six short notebooks, from a first simulation to
+  sweeps and gradients.
+- [Validation](docs/validation/index.md): TVB demos rebuilt in hwbs, and compared.
+- [Changelog](CHANGELOG.md).
+
+The API reference is built with the documentation site:
+
+```bash
+uv run --group docs mkdocs serve
+```
+
+## Development
+
+See the [developer guide](docs/developer.md) for the architecture, the package layout and the
+tests. `scripts/check.sh` runs every check: ruff, pyright, pytest at float64 and float32, and
+the strict documentation build.
+
+## License
+
+_To be added._
+
+## Acknowledgements
+
+_To be added._
