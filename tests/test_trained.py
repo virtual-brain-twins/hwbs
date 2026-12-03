@@ -9,6 +9,7 @@ observation function, with random weights large enough that a wrong reading show
 import io
 import json
 import math
+import runpy
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -76,6 +77,13 @@ def test_reproduces_the_reference(name):
     np.testing.assert_allclose(x, ref["x"], rtol=1e-10, atol=1e-12)
     np.testing.assert_allclose(y, ref["y"], rtol=1e-10, atol=1e-12)
     assert np.abs(np.diff(y, axis=0)).max() > 1e-3  # the rollout moves
+
+
+def test_the_example_of_the_format(tmp_path, monkeypatch):
+    """The minimal file of the format's Appendix A is valid, and passes its own §7 check."""
+    monkeypatch.chdir(tmp_path)
+    runpy.run_path(str(Path(__file__).parents[1] / "docs/reference/trained_model_example.py"))
+    assert load(tmp_path / "minimal.npz").reference["x"].shape == (21, 3, 2)
 
 
 def test_fixtures_cover_the_format():

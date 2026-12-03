@@ -13,7 +13,7 @@ in code:**
   modeling choices. Its §Notation is the authority on symbols, and gives each one's name in
   code.
 - [docs/reference/trained-model-format.md](docs/reference/trained-model-format.md): the file
-  format of trained models, owned by hwbs; producers such as ndsr export to it.
+  format of trained models, owned by hwbs; producers export to it.
 - The public API: the names exported from `hwbs`, `hwbs.models`, `hwbs.monitors`,
   `hwbs.coupling` and `hwbs.stimuli`, and their signatures and semantics.
 

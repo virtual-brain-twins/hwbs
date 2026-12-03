@@ -1,20 +1,23 @@
 # Trained-model file format
 
 **Normative** for the trained-model files hwbs reads. This document specifies format version 1.
-It supersedes the provisional `.npz` layout in the docstring of `models/ann/rssm.py`.
 
-hwbs owns this format. A training package that wants its models simulated in hwbs exports to it.
-`ndsr` is the first such producer; Appendix A maps its models onto the format. Notation follows
-`theory.md`. Symbols that are local to this document are listed in §5.1.
+hwbs owns this format. A training package that wants its models simulated in hwbs, a
+*producer*, exports to it, and this page is for whoever writes that exporter. To use a file
+takes one call, `hwbs.models.ann.load(path)`: see [Trained models](api/trained.md) and the
+tutorial [Simulations with data-driven models](../tutorials/02_data_driven_models.ipynb).
+[Appendix A] writes a complete file from scratch.
 
----
+Notation follows the [Theory](../theory.md#notation). Symbols that are local to this document
+are listed in [§5.1].
 
 ## 1. Scope
 
 A file holds the **generative part** of one trained discrete-time model, and nothing else: the
 step function $F$, the observation function $g$, the scaling between physical units and the
-network's own, the names of the ports and parameters, and the time step $\Delta$. It does not
-hold inference machinery (encoders, initial-state maps), training state or the training data.
+neural network's own, the names of the ports and parameters, and the time step $\Delta$. It
+does not hold inference machinery (encoders, initial-state maps), training state or the
+training data.
 
 With the file alone, a reader can evaluate
 
@@ -26,13 +29,13 @@ where $I$, $\theta$ and $y$ are in physical units, the units of the training dat
 own randomness is in $\varepsilon_k$, a vector of independent standard normals. $F$ is a
 deterministic function of its arguments, so a step can be reproduced exactly given
 $\varepsilon_k$, and $\varepsilon_k$ can be drawn by whoever runs the model. For a deterministic
-model, $\varepsilon$ is empty. This is the randomness internal to a probabilistic $F$ of
-`theory.md`. The state and input noise of `theory.md` are added by the simulator on top, and
-are not part of the file.
+model, $\varepsilon$ is empty. This is the randomness internal to a probabilistic $F$ of the
+[Theory](../theory.md#node-dynamics). The theory's [state and input noise](../theory.md#noise)
+are added by the simulator on top, and are not part of the file.
 
 A model type fixes the structure: how the state, inputs, noise and observation relate. Within
-a type, the **cell**, the recurrent map at the core of $F$, is chosen from the cells of §5.3.
-Two model types are defined in v1:
+a type, the **cell**, the recurrent map at the core of $F$, is chosen from the cells of [§5.3].
+Format version 1 defines two model types:
 
 | `model` | Description | Cells | Stochastic |
 | --- | --- | --- | --- |
@@ -44,11 +47,11 @@ Two model types are defined in v1:
 A file is a NumPy `.npz` archive (`np.savez` or `np.savez_compressed`) that `np.load` reads with
 `allow_pickle=False`.
 
-- **`meta`** holds a 0-d unicode array containing one JSON document, the metadata of §3.
+- **`meta`** holds a 0-d unicode array containing one JSON document, the metadata of [§3].
 - **Every other entry is an array** of the model: weights, plus a few fixed constants. Arrays are
   float32 or float64; the reader casts them to its own precision. Their keys are fixed by the
-  model type and cell (§5), not by the producer's internal module names.
-- **`reference/…` entries**, optionally, hold a reference rollout (§7).
+  model type and cell ([§5]), not by the producer's internal module names.
+- **`reference/…` entries**, optionally, hold a reference rollout ([§7]).
 
 Sizes that the arrays already determine (hidden widths, state sizes, the rank of a
 factorization) are not repeated in `meta`. The reader infers them from the arrays and checks
@@ -61,14 +64,14 @@ The JSON object `meta` has the following members:
 | Member | Type | Required | Content |
 | --- | --- | --- | --- |
 | `format` | string | yes | Always `"hwbs-trained-model"`. |
-| `version` | integer | yes | Format version, `1` for this document (§9). |
+| `version` | integer | yes | Format version, `1` for this document ([§9]). |
 | `model` | string | yes | Model type: `"deterministic_rnn"` or `"rssm"`. |
 | `dt` | number | yes | $\Delta$, the training sampling interval, in ms. Positive. |
-| `observables` | array of columns | yes | One per output port, in output order (§4). Non-empty. |
+| `observables` | array of columns | yes | One per output port, in output order ([§4]). Non-empty. |
 | `inputs` | array of columns | yes | One per input port, in input order. May be empty. |
 | `parameters` | array of columns | yes | One per entry of $\theta$, in order. May be empty. |
-| `architecture` | object | yes | Model-specific (§5). |
-| `provenance` | object | no | Free-form record of where the model came from (§8). |
+| `architecture` | object | yes | Model-specific ([§5]). |
+| `provenance` | object | no | Free-form record of where the model came from ([§8]). |
 
 No other members are allowed. A reader rejects unknown members, so that a misspelt name raises
 an error instead of being ignored.
@@ -81,7 +84,7 @@ value: `20.0`, not `20.000000000000004`.
 
 Each entry of `observables`, `inputs` and `parameters` is a **column**: one named scalar
 quantity, described in physical units. Columns are the model's interface. How a quantity maps
-to the network's own units is part of $F$ and $g$, and is given with them (§5.2).
+to the neural network's own units is part of $F$ and $g$, and is given with them ([§5.2]).
 
 | Member | Type | In | Required | Content |
 | --- | --- | --- | --- | --- |
@@ -98,10 +101,10 @@ model extrapolates. Parameters have no default: every entry of $\theta$ must be 
 
 | Member | Type | Model types | Required | Content |
 | --- | --- | --- | --- | --- |
-| `activation` | string | all | yes | The nonlinearity of every MLP (§5.1) |
-| `observable_transform` | array of strings | all | yes | One transform per observable (§5.2) |
-| `cell` | object | all | yes | The cell and its options (§5.3) |
-| `observation` | object | `deterministic_rnn` | yes | The observation network (§5.4) |
+| `activation` | string | all | yes | The nonlinearity of every MLP ([§5.1]) |
+| `observable_transform` | array of strings | all | yes | One transform per observable ([§5.2]) |
+| `cell` | object | all | yes | The cell and its options ([§5.3]) |
+| `observation` | object | `deterministic_rnn` | yes | The observation network ([§5.4]) |
 
 In both model types, $\theta$ enters $F$ only: $g$ does not depend on it.
 
@@ -112,13 +115,18 @@ These symbols are local to this document:
 | Symbol | Meaning |
 | --- | --- |
 | $v$ | the cell input, a concatenation given per model type |
-| $o$ | the network's observable vector, before the output map of §5.2 |
-| $h$, $s$ | the deterministic and the stochastic part of the RSSM's state (§5.5) |
+| $o$ | the neural network's observable vector, before the output map of [§5.2] |
+| $h$, $s$ | the deterministic and the stochastic part of the RSSM's state ([§5.5]) |
 | $c$ | the cell state of an LSTM cell |
 | $d_h$, $d_s$ | the sizes of $h$ and $s$ |
 | $d_v$ | the size of $v$ |
 | $R$ | the rank of the low-rank part of an `lpv` cell |
-| $\varepsilon$ | the standard normals that drive a probabilistic $F$, $d_s$ of them per step. Distinct from the $\eta$ of `theory.md`, the state noise the simulator adds |
+| $\varepsilon$ | the standard normals that drive a probabilistic $F$, $d_s$ of them per step. Distinct from the $\eta$ of the [Theory](../theory.md#state-noise), the state noise the simulator adds |
+
+$h$, $s$ and $c$ keep their names from the RSSM and LSTM literature, which are also those of the
+state variables ([§10]). They are local to the $F$ and $g$ of one node, and there they shadow the
+theory's $h^c_{pre}$ and $h^m_{post}$, its stimulus $s_{i,m}$ and its coupling label $c$, none of
+which appears in this document.
 
 - **Dense layer.** $\mathrm{Dense}(v) = W v + b$, where `W` has shape `(out, in)` and `b` has
   shape `(out,)`.
@@ -130,8 +138,9 @@ These symbols are local to this document:
 
 ### 5.2 Scaling
 
-Every model type has the same fixed maps between physical units and the network's units: one at
-the start of $F$ for the inputs and parameters, and one at the end of $g$ for the observables.
+Every model type has the same fixed maps between physical units and the neural network's
+units: one at the start of $F$ for the inputs and parameters, and one at the end of $g$ for the
+observables.
 Their arrays are
 
 | Key | Shape |
@@ -152,8 +161,8 @@ $$
 
 with `input_scaling` and `parameter_scaling` respectively.
 
-**Output map.** The network produces the vector $o \in \mathbb{R}^{d_y}$. The observables in
-physical units are
+**Output map.** The neural network produces the vector $o \in \mathbb{R}^{d_y}$. The observables
+in physical units are
 
 $$
 y = T(\mathtt{mu} + \mathtt{sd} \odot o),
@@ -164,8 +173,8 @@ by the corresponding entry of `architecture.observable_transform`, a list of $d_
 
 | Transform | Component of $T$ |
 | --- | --- |
-| `"identity"` | $u \mapsto u$ |
-| `"exp"` | $u \mapsto \exp(u)$ |
+| `"identity"` | $z \mapsto z$ |
+| `"exp"` | $z \mapsto \exp(z)$ |
 
 `"exp"` gives a positive observable, such as the intensity of count data: an expected count per
 unit of exposure, like a population firing rate. Its `mu` and `sd` then scale the logarithm of
@@ -177,8 +186,8 @@ of $g$.
 A cell maps the cell input $v$ and a recurrent state $x \in \mathbb{R}^{d_x}$ to the next
 recurrent state, $x' = \mathrm{cell}(v, x)$; the LSTM cell also carries a cell state $c$. In
 this section, $x$ and $d_x$ stand for whatever state the cell updates. In a
-`deterministic_rnn` that is the whole state (§5.4). An `rssm` applies the cell to $h$ alone,
-so there $x$ and $d_x$ read $h$ and $d_h$ (§5.5).
+`deterministic_rnn` that is the whole state ([§5.4]). An `rssm` applies the cell to $h$ alone,
+so there $x$ and $d_x$ read $h$ and $d_h$ ([§5.5]).
 
 `architecture.cell` is an object. Its member `type` selects the cell, and the cell's other
 members, if any, are listed below. A cell's arrays are under the prefix `cell`.
@@ -257,7 +266,7 @@ The cell is `residual_mlp`, `lpv` or `gru`. $\varepsilon$ is empty.
 }
 ```
 
-**Observation function.** $g$ is the output map of §5.2 applied to $o$, where $o$ is selected by
+**Observation function.** $g$ is the output map of [§5.2] applied to $o$, where $o$ is selected by
 `observation.type`:
 
 - **`identity`**: $o$ is the first $d_y$ state variables, which requires $d_y \le d_x$. There
@@ -292,17 +301,17 @@ h', [c'] = cell(v, h, [c])                      v = [s, Ĩ, θ̃]
 s' = mean_s + exp(logvar_s / 2) ⊙ ε             ε ~ N(0, I), d_s of them per step
 ```
 
-and the observation function $g$ is the output map of §5.2 applied to $o$, where
+and the observation function $g$ is the output map of [§5.2] applied to $o$, where
 
 ```
 (o, logvar_o) = split(MLP_decoder([h, s]))      decoder gives 2 d_y outputs
 ```
 
 `split` cuts a vector into its first and second halves. `logvar_o`, the decoder's observation
-noise, is part of the trained network but not of $g$ in v1. Only $h$, not $c$, feeds the prior
-and the decoder. Like the cell, the prior reads the *new* deterministic state $h'$, so from
-$k = 1$ on, $s_k$ is a draw given $h_k$. The initial state $x_0$ is whatever the user gives, so
-the pair $(h_0, s_0)$ need not be consistent.
+noise, is part of the trained network but not of $g$, which is deterministic ([§11]). Only $h$,
+not $c$, feeds the prior and the decoder. Like the cell, the prior reads the *new* deterministic
+state $h'$, so from $k = 1$ on, $s_k$ is a draw given $h_k$. The initial state $x_0$ is whatever
+the user gives, so the pair $(h_0, s_0)$ need not be consistent.
 
 $d_h$ comes from `cell/W_hh`, and $d_s$ from half the outputs of the prior. `prior/W0` takes
 $d_h$ inputs, and `decoder/W0` takes $d_h + d_s$.
@@ -316,22 +325,22 @@ A reader rejects a file, naming the entry at fault, when any of the following ho
 - `model` or `cell.type` is unknown, the cell is not one the model type accepts, or a required
   member of `meta`, of a column or of `architecture` is missing.
 - A member is unknown anywhere except under `provenance`.
-- A column breaks §4: an empty or duplicate name, or `min > max`.
+- A column breaks [§4]: an empty or duplicate name, or `min > max`.
 - `observable_transform` does not have one entry per observable, or an entry is unknown.
-- An `sd` of §5.2 has an entry that is not positive.
+- An `sd` of [§5.2] has an entry that is not positive.
 - `dt` is not positive.
 - An array the architecture requires is missing, or an array is present that it does not
-  define. `reference/…` entries are exempt; they are checked against §7.
-- An array is not floating point, contains non-finite values, or has a shape that breaks §5.
-- Any other constraint of §5 is broken, such as a `readout` index out of range or repeated.
+  define. `reference/…` entries are exempt; they are checked against [§7].
+- An array is not floating point, contains non-finite values, or has a shape that breaks [§5].
+- Any other constraint of [§5] is broken, such as a `readout` index out of range or repeated.
 
 ## 7. Reference rollout (optional)
 
 A producer may include a short rollout computed with its own implementation. It lets a reader
 check that it evaluates the same $F$ and $g$, and it is how hwbs tests its readers against a
 producer. Entries are laid out `(time, nodes, features)`. Parameters, inputs and observables are
-in physical units; states and normals are in the network's own. float64 is recommended, so that
-the comparison tests the equations rather than the producer's precision.
+in physical units; states and normals are in the neural network's own. float64 is recommended,
+so that the comparison tests the equations rather than the producer's precision.
 
 | Key | Shape | Content |
 | --- | --- | --- |
@@ -344,6 +353,14 @@ the comparison tests the equations rather than the producer's precision.
 
 The entries come as a set: either all of them that apply to the model type are present, or none.
 
+hwbs keeps the rollout of a file it reads as `model.reference`: a mapping from each key, without
+its `reference/` prefix, to its array, empty if the file has none. To check a file, step the
+model through it. For the file of [Appendix A]:
+
+```python
+--8<-- "docs/reference/trained_model_example.py:check"
+```
+
 ## 8. Provenance
 
 `provenance` is free-form. A reader keeps it available but never interprets it. Suggested
@@ -351,7 +368,7 @@ members:
 
 | Member | Content |
 | --- | --- |
-| `producer` | Name and version of the exporting package, e.g. `"ndsr 0.1.0"` |
+| `producer` | Name and version of the exporting package, e.g. `"mytrainer 0.1.0"` |
 | `commit` | Version-control revision of the producer |
 | `created` | ISO 8601 timestamp of the export |
 | `checkpoint` | The checkpoint exported, e.g. `"models/model_001000.pth"` |
@@ -376,7 +393,7 @@ are a [`DiscreteModel`](api/models.md#hwbs.DiscreteModel):
 | `observables[].name` | `output_ports` |
 | `parameters` | `param_spec`. Each is a `ParamSpec` with `default=None` (required), `units` from the column, and `range=(min, max)`, or unbounded if absent. `configure()` warns outside the range |
 | `inputs[].min`, `.max` | Informational only. Inputs arrive through couplings and stimuli, so there is no point at which to check them |
-| `dt` | `Model.dt`, intrinsic and read-only |
+| `dt` | The model's `dt`, intrinsic and read-only |
 | state, `deterministic_rnn` | `state_vars` `x0, …, x{d_x-1}` |
 | state, `rssm` | `state_vars` `h0, …`, then `c0, …` for LSTM, then `s0, …` |
 | `deterministic_rnn` | `stochastic=False` |
@@ -384,54 +401,44 @@ are a [`DiscreteModel`](api/models.md#hwbs.DiscreteModel):
 
 `DeterministicRNN.from_file(path)` and `RSSM.from_file(path)` each read their own type and
 reject the other. `hwbs.models.ann.load(path)` dispatches on `model`. The cell is a part of
-the model, not a model class of its own: every cell of §5.3 is a class in
-`hwbs.models.ann.cells`, shared by both model types. Scaling happens inside `step` and `observe`, so ports, $\theta$ and the input-noise
-amplitude $\sigma^{in}$ are all in physical units, as `theory.md` requires.
+the model, not a model class of its own: every cell of [§5.3] is a class in
+`hwbs.models.ann.cells`, shared by both model types. Scaling happens inside `step` and
+`observe`, so ports, $\theta$ and the input-noise amplitude $\sigma^{in}$ are all in physical
+units, as the [Theory](../theory.md#input-noise) requires.
 
 ## 11. Not in version 1
 
 - **A stochastic counterpart of `deterministic_rnn`.** Noise in the state update will come as a
-  separate model type over the same cells (§5.3), so that `deterministic_rnn` keeps its simpler
+  separate model type over the same cells ([§5.3]), so that `deterministic_rnn` keeps its simpler
   description.
-- **Conditioning latents.** A per-node static latent drawn from a prior (ndsr's `n_cond`).
+- **Conditioning latents.** A per-node static latent drawn from a prior.
 - **Observation noise**, such as the RSSM's `logvar_o`. $g$ is deterministic in hwbs.
 - **Sampling count observables.** The format describes intensities; exposure is a property of
   the data, not of the model.
 - **Inference networks**, such as encoders and maps to an initial state. In hwbs, warm-up is how a
   latent state reaches a consistent value.
 
----
+## Appendix A. A minimal file (non-normative)
 
-## Appendix A. Producing from ndsr (non-normative)
+The smallest complete file: a `deterministic_rnn` with a one-layer `residual_mlp` cell, the
+`identity` observation, and a reference rollout from the producer's own implementation of $F$
+and $g$. [§7] checks it against hwbs.
 
-The exporter belongs in ndsr. This table records the correspondences it needs. Sources are
-ndsr's `state_dict` keys and module attributes. "ᵀ" marks a transpose: ndsr's `MLPCell` and
-`LinearParamDependentCell` store weights as `(in, out)` and compute `v @ W`.
+```python
+--8<-- "docs/reference/trained_model_example.py:write"
+```
 
-ndsr trains a `deterministic_rnn` as its `DPDSR` model. Its `f` is the cell, and its `g` is the
-observation function. `MLPCell` and `LinearParamDependentCell` number their layers from 1, where
-the format's MLPs number them from 0.
-
-| Format | ndsr source |
-| --- | --- |
-| `dt`, columns | `DataSpec`: `dt`, and the `name` of each entry of `observables`, `inputs`, `parameters`, with `min`/`max` for inputs and parameters |
-| `input_scaling/*`, `parameter_scaling/*`, `observable_scaling/*` | The buffers `scale_u.mu/sd`, `scale_theta.mu/sd`, `obs.mu/sd`: the `mu` and `sd` of the `DataSpec` entries, as the model holds and uses them (float32) |
-| `observable_transform` | `DataSpec` observable `type`: `continuous` → `"identity"`, `count` → `"exp"` |
-| — | Reject `n_cond > 0`, and `n_stoch > 0` for `DPDSR` |
-| `deterministic_rnn`, `cell.type` | ndsr's cell `type`: `mlp` (`MLPCell`) → `residual_mlp`, `lpd` (`LinearParamDependentCell`) → `lpv`, `gru` (`nn.GRUCell`) → `gru` |
-| `residual_mlp` `cell/W0`, `cell/b0` | `f.cell.cell.W1`ᵀ, `f.cell.cell.b1` |
-| `residual_mlp` `cell/W1`, `cell/b1` | `f.cell.cell.W2`ᵀ, `f.cell.cell.b2` |
-| `residual_mlp` `cell/alpha`, `cell.with_tanh` | attributes `f.cell.cell.alpha`, `.with_tanh`. These are not in the `state_dict` |
-| `lpv` `cell/W_diag`, `cell/W_u`, `cell/W_v` | `f.cell.cell.<same>`ᵀ; `b_diag`, `b_u`, `b_v` as they are |
-| `lpv` `cell/offset/W0`, `cell/offset/b0` | `f.cell.cell.W_b1`ᵀ, `f.cell.cell.b_b1` |
-| `lpv` `cell/offset/W1`, `cell/offset/b1` | `f.cell.cell.W_b2`ᵀ, `f.cell.cell.b_b2` |
-| `deterministic_rnn` `gru` `cell/*` | `f.cell.cell.weight_ih`, `weight_hh`, `bias_ih`, `bias_hh` |
-| `deterministic_rnn` `observation` | `IdentityObs` → `identity`; `LinearObs` `g.g.weight/bias` → `observation/W0`, `observation/b0`; `NonlinearObs` `g.g.0.*` → `observation/*0`, `g.g.2.*` → `observation/*1`. `readout` = `list(g.readout_vars)` |
-| `rssm` `cell/*` | `f.weight_ih`, `f.weight_hh`, `f.bias_ih`, `f.bias_hh`; `cell.type` = `arch` |
-| `rssm` `prior/W0`, `prior/W1` | `h2s.0.weight`, `h2s.2.weight` (and biases) |
-| `rssm` `decoder/W0`, `decoder/W1` | `hs2o.0.weight`, `hs2o.2.weight` (and biases) |
-| `rssm` `reference/epsilon` | The normals of ndsr's reparameterized draw of `s` |
-| `activation` | `"relu"` throughout |
-
-The reference rollout should come from an explicit loop over the generative modules, which
-mirrors §5. It should not use `RSSM.sample`, whose time indexing is marked as unsettled in ndsr.
+[Appendix A]: #appendix-a-a-minimal-file-non-normative
+[§3]: #3-metadata
+[§4]: #4-columns
+[§5]: #5-architectures
+[§5.1]: #51-building-blocks-and-local-notation
+[§5.2]: #52-scaling
+[§5.3]: #53-cells
+[§5.4]: #54-deterministic_rnn
+[§5.5]: #55-rssm
+[§7]: #7-reference-rollout-optional
+[§8]: #8-provenance
+[§9]: #9-versioning
+[§10]: #10-how-hwbs-reads-a-file
+[§11]: #11-not-in-version-1
