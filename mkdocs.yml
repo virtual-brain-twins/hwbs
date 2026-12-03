@@ -42,13 +42,13 @@ nav:
       - Network: reference/api/network.md
       - Models: reference/api/models.md
       - Trained models: reference/api/trained.md
+      - "Trained models: file format": reference/trained-model-format.md
       - Coupling: reference/api/coupling.md
       - Stimuli: reference/api/stimuli.md
       - Monitors: reference/api/monitors.md
       - Results: reference/api/results.md
       - Types: reference/api/types.md
       - Errors: reference/api/errors.md
-      - Trained-model file format: reference/trained-model-format.md
   - Validation:
       - validation/index.md
       - Two rates, against TVB: validation/01_tvb_hybrid_multirate.ipynb
