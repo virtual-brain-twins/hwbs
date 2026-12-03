@@ -8,3 +8,12 @@
 .jupyter-wrapper .jp-OutputPrompt {
   display: none;
 }
+
+/* With navigation.sections, Material lists a section's pages flush with its heading. Indent
+   them, so the sidebar shows which pages belong to Tutorials, Reference and Validation. Below
+   this width the sidebar is a drill-down menu, one level at a time, and needs no indent. */
+@media screen and (min-width: 76.25em) {
+  .md-nav--primary .md-nav__item--section > .md-nav > .md-nav__list > .md-nav__item {
+    padding-left: 0.6rem;
+  }
+}
