@@ -18,9 +18,6 @@ differentiated.
 !!! warning
     This is an early release of hwbs. We recommend evaluating hwbs against existing simulator such as TVB on the closest problem that both simulators support.
 
-!!! warning
-    The examples in the documentation serve to illustrate hwbs concepts and use, and make no claim whatsoever on their scientific value.
-
 ## Install
 
 ```bash
@@ -65,8 +62,8 @@ res["cortex"][0].data.shape                    # (1000, 8, 1): time, nodes, chan
 ## Next
 
 - [Concepts](concepts.md): the few ideas the API is built on.
-- [Tutorials](tutorials/01_first_simulation.ipynb): six short notebooks, from a first
-  simulation to sweeps and gradients.
-- [Validation](validation/index.md): TVB demos rebuilt in hwbs, and compared.
-- [Reference](reference/api/network.md): every public class and argument.
 - [Theory](theory.md): the mathematical model being simulated.
+- [Tutorials](tutorials/index.md): six short notebooks, from a first
+  simulation to sweeps and gradients.
+- [Reference](reference/api/network.md): every public class and argument.
+- [Validation](validation/index.md): TVB demos rebuilt in hwbs, and compared.
