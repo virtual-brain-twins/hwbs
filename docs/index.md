@@ -1,22 +1,21 @@
 # hwbs
 
-**hwbs** simulates whole-brain network models whose nodes need not be alike. One network may
-mix neural mass models and trained neural networks, continuous- and discrete-time dynamics,
-integration methods, and time steps. It is written in [JAX](https://docs.jax.dev): a
-simulation is one compiled function, which runs on CPU or GPU and can be `vmap`ped and
-differentiated.
+**hwbs** is a simulator of whole-brain network models with heterogeneous nodes. It builds on
+the framework of [The Virtual Brain](https://www.thevirtualbrain.org) (TVB): node models
+coupled through a connectome with conduction delays, and observed through monitors. Its key
+features are:
 
-- **Subnetworks** of nodes sharing a model, joined by delayed connections, dense or sparse.
-- **Several time steps** in one network. Each one is an exact multiple of the smallest, and a
-  *bridge* says how each connection reads a source with a different step.
-- **Delays are parameters.** A conduction-velocity sweep compiles once, and gradients with
-  respect to the delays are available.
-- **Monitors** record temporal averages, subsamples and BOLD. State noise and input noise,
-  warm-up and continued runs are all reproducible from a seed.
-- **Trained models**, RNNs and RSSMs, are read from a [documented file format](reference/trained-model-format.md).
+- **Continuous- and discrete-time models**, including models built on trained neural networks.
+- **Any mix in one network**: of these models, of integration methods, and of time steps.
+- **Input and output ports**, through which models of any kind couple in the same way.
+- **Written in [JAX](https://docs.jax.dev)**: a simulation is one compiled function, which
+  runs on CPU or GPU.
+- **Sweeps and gradients** over model parameters, connection weights and delays, with
+ `jax.vmap` and `jax.grad`, without recompiling.
 
 !!! warning
-    This is an early release of hwbs. We recommend evaluating hwbs against existing simulator such as TVB on the closest problem that both simulators support.
+    hwbs is in an early release. Before relying on its results, check them against an
+    established simulator such as TVB, on the closest problem that both can simulate.
 
 ## Install
 
