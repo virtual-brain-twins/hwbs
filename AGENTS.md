@@ -9,8 +9,9 @@ JAX-first: one simulation is one traced, `jit`-compiled function.
 **Ask the user before changing any of these, and do not resolve a conflict with them silently
 in code:**
 
-- [docs/theory/modeling.md](docs/theory/modeling.md): the mathematics, the notation and the
-  modeling choices. Its §Notation is the authority on symbols.
+- [docs/theory.md](docs/theory.md): the mathematics, the notation and the
+  modeling choices. Its §Notation is the authority on symbols, and gives each one's name in
+  code.
 - [docs/reference/trained-model-format.md](docs/reference/trained-model-format.md): the file
   format of trained models, owned by hwbs; producers such as ndsr export to it.
 - The public API: the names exported from `hwbs`, `hwbs.models`, `hwbs.monitors`,
@@ -25,10 +26,9 @@ Documentation lives as close to the code as possible, so that it changes with it
 - how to use an argument: its docstring (Google style), which the API reference is built from;
 - how an algorithm works: the docstring of the module that implements it;
 - what spans modules: [docs/developer.md](docs/developer.md) (architecture, package layout,
-  the loop, tests) and [docs/concepts.md](docs/concepts.md) (the user's view, and the table
-  from each symbol to its name in code).
+  the loop, tests) and [docs/concepts.md](docs/concepts.md) (the user's view).
 
-Read `developer.md` before touching code. Use the names of the symbol table; do not invent a
+Read `developer.md` before touching code. Use the names of the Notation tables; do not invent a
 second word for something that already has one.
 
 ## Environment

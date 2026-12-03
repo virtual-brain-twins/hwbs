@@ -2,7 +2,7 @@
 intrinsic `dt`, and the scaling between physical units and the network's own.
 
 Scaling happens inside `step` and `observe`, so ports, theta and the input-noise amplitude are
-all in physical units, as modeling.md requires.
+all in physical units, as theory.md requires.
 """
 
 import math

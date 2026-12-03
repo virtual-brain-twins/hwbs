@@ -40,7 +40,7 @@ def step_subnetwork(
 
     u = _input(plan, sp, params, offsets, incoming, tick, clock, phase, x, theta)
     if eta_input is not None:
-        # Outside h_post, per step, and not scaled by sqrt(dt) (modeling.md).
+        # Outside h_post, per step, and not scaled by sqrt(dt) (theory.md).
         assert subnet.sigma_in is not None
         u = u + subnet.sigma_in * eta_input
 

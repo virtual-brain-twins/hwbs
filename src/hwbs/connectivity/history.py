@@ -40,7 +40,7 @@ def write(buffer: Array, sample: Array, y: Array) -> Array:
 
 def window_mean(buffer: Array, sample: Array, window: int) -> Array:
     """The mean of samples `sample - window + 1 .. sample`, the half-open window `mean` reads
-    as sample `sample` (modeling.md, §Bridging). `sample` may carry leading axes, which the
+    as sample `sample` (theory.md, §Bridging). `sample` may carry leading axes, which the
     result keeps: `(..., n_nodes, d_y)`."""
     samples = sample[..., None] - window + 1 + jnp.arange(window)
     return jnp.mean(buffer[samples % buffer.shape[0]], axis=-3)

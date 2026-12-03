@@ -2,7 +2,7 @@
 
 The bridges are pinned by a probe: a source with a known trajectory, read by a target that does
 nothing but integrate its input, `dx/dt = u`. Each Euler increment of the target is then the
-value the bridge delivered, which is checked against modeling.md §Bridging evaluated in exact
+value the bridge delivered, which is checked against theory.md §Bridging evaluated in exact
 arithmetic -- so a read one sample or one weight off shows as a difference of percents.
 """
 
@@ -44,7 +44,7 @@ def probe(dt_src, dt_tgt, **connection):
 
 
 def delivered(bridge, dt_src, dt_tgt, tau, samples, window=None):
-    """modeling.md §Bridging, in exact arithmetic: what target step k reads, for each k.
+    """theory.md §Bridging, in exact arithmetic: what target step k reads, for each k.
 
     `samples[j - 1]` is source sample j; before t = 0 the source rests at 1.
     """

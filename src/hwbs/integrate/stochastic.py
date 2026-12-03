@@ -1,6 +1,6 @@
 """Stochastic fixed-step integrators, for state noise that is additive and diagonal.
 
-The noise term is `Sigma dB` with `Sigma` constant in the state (modeling.md), so the Ito and
+The noise term is `Sigma dB` with `Sigma` constant in the state (theory.md), so the Ito and
 Stratonovich readings coincide and a Heun-type corrector is consistent. Without noise
 (`sigma is None`) each scheme is its deterministic counterpart, operation for operation.
 """

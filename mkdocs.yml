@@ -29,6 +29,7 @@ theme:
 nav:
   - Home: index.md
   - Concepts: concepts.md
+  - Theory: theory.md
   - Tutorials:
       - tutorials/index.md
       - First simulation: tutorials/01_first_simulation.ipynb
@@ -37,13 +38,6 @@ nav:
       - "Mixing models: Classic and data-driven models": tutorials/04_mixing_classic_and_data_driven.ipynb
       - "Mixing models: Colored noise": tutorials/05_mixing_models_colored_noise.ipynb
       - Sweeps and gradients: tutorials/06_sweeps_and_gradients.ipynb
-  - Validation:
-      - validation/index.md
-      - Two rates, against TVB: validation/01_tvb_hybrid_multirate.ipynb
-      - Multi-rate convergence: validation/02_multirate_convergence.ipynb
-      - Reduced Wong–Wang, against TVB: validation/03_reduced_wong_wang.ipynb
-      - MPR, against TVB's backends: validation/04_tvb_backends.ipynb
-  - Theory: theory/modeling.md
   - Reference:
       - Network: reference/api/network.md
       - Models: reference/api/models.md
@@ -55,6 +49,12 @@ nav:
       - Types: reference/api/types.md
       - Errors: reference/api/errors.md
       - Trained-model file format: reference/trained-model-format.md
+  - Validation:
+      - validation/index.md
+      - Two rates, against TVB: validation/01_tvb_hybrid_multirate.ipynb
+      - Multi-rate convergence: validation/02_multirate_convergence.ipynb
+      - Reduced Wong–Wang, against TVB: validation/03_reduced_wong_wang.ipynb
+      - MPR, against TVB's backends: validation/04_tvb_backends.ipynb      
   - Developer guide: developer.md
   - Changelog: changelog.md
 

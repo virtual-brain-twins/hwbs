@@ -69,4 +69,4 @@ res["cortex"][0].data.shape                    # (1000, 8, 1): time, nodes, chan
   simulation to sweeps and gradients.
 - [Validation](validation/index.md): TVB demos rebuilt in hwbs, and compared.
 - [Reference](reference/api/network.md): every public class and argument.
-- [Theory](theory/modeling.md): the mathematical model being simulated.
+- [Theory](theory.md): the mathematical model being simulated.

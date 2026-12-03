@@ -1,5 +1,9 @@
 # Concepts
 
+This page describes hwbs from the user's side. The [Theory](theory.md) defines the
+same model in symbols, and its [Notation](theory.md#notation) gives each symbol's
+name in the code.
+
 ## Model, subnetwork, network
 
 A **model** describes one node: its dynamics, `dfun` for a continuous-time model or `step` for
@@ -17,6 +21,9 @@ Ports, parameters and subnetworks are addressed **by name**, and so are connecti
 stimuli when they are given one (`name=`). Monitors are an ordered list, addressed **by
 index**.
 
+In the theory: [Nodes and subnetworks](theory.md#nodes-and-subnetworks),
+[Node dynamics](theory.md#node-dynamics).
+
 ## Ports and observables
 
 A model has **state variables** and named **ports**:
@@ -28,6 +35,8 @@ A model has **state variables** and named **ports**:
 In an ODE model both kinds of port are usually the state variables themselves. A trained
 model's ports are whatever it was trained on, and its state is a latent one. Only observables
 are kept as history, never states.
+
+In the theory: [Observables and ports](theory.md#observables-and-ports).
 
 ## Time
 
@@ -59,6 +68,8 @@ transformation is then applied once, to the total.
 - **A name**, `connect(..., name="connectome")`, lets `simulate(parameters=...)` override the
   weights and delays. An unnamed connection keeps the values it was declared with.
 
+In the theory: [Input](theory.md#input).
+
 ## Bridges
 
 When a delayed read falls between two of the source's samples, the **bridge** decides what it
@@ -75,6 +86,8 @@ Between subnetworks with different steps, `bridge=` is required, because it is a
 choice. Typical choices are `linear` for a slow source read by a fast target, and `mean` for
 the reverse. No bridge delivers a value from later than the reader's own time.
 
+In the theory: [Bridging delayed reads](theory.md#bridging-delayed-reads).
+
 ## Noise
 
 - **State noise**, `set_state_noise(name, sigma=...)`, enters the state equation. `sigma` is a
@@ -86,6 +99,8 @@ the reverse. No bridge delivers a value from later than the reader's own time.
 
 All noise is drawn from `simulate(key=...)`, which defaults to a fixed seed. A run continued
 from its `final_state` equals the same run done in one go, noise included.
+
+In the theory: [Noise](theory.md#noise).
 
 ## Stimuli
 
@@ -114,6 +129,8 @@ cortex.set_stimuli(Constant("u_e", value=drive), pulse)
 Stimuli run on the simulation clock: `t = 0` at the start of the recording, negative during
 the warm-up (see [Running](#running)).
 
+In the theory: [Stimuli](theory.md#stimuli).
+
 ## Monitors
 
 A [monitor](reference/api/monitors.md) reduces the observables over ports (`reduce_ports`),
@@ -123,6 +140,8 @@ Balloon–Windkessel haemodynamics first.
 
 Outputs have the shape `(time, nodes, channels)`. All arrays in hwbs follow that axis order,
 dropping the axes they do not have.
+
+In the theory: [Monitors](theory.md#monitors).
 
 ## Running
 
@@ -144,6 +163,8 @@ dropping the axes they do not have.
   network. The values may be JAX tracers, so `jax.vmap` and `jax.grad` work through
   `simulate` itself, on a single value or on the whole dict.
 
+In the theory: [Time, initial conditions and history](theory.md#time-initial-conditions-and-history).
+
 ### Precision
 
 JAX computes in float32 unless told otherwise, and states and parameters follow it. Time is
@@ -157,35 +178,14 @@ jax.config.update("jax_enable_x64", True)
 or set `JAX_ENABLE_X64=1` in the environment. float64 is much slower on most consumer GPUs.
 If unsure, run at both precisions and compare the results.
 
-## From the theory to the code
-
-The [theory](theory/modeling.md) writes the model in symbols. In the code they are:
-
-| Symbol | Code |
-| --- | --- |
-| $f$, $F$ | `Model.dfun`, `Model.step` |
-| $g$ | `Model.observe` |
-| $\theta_i$ | `Subnetwork(parameters={...})` |
-| $\psi$, $\phi$ | trained weights, held by the model |
-| $\Delta$ | `Subnetwork(dt=...)`, or the model's `dt` if intrinsic |
-| $W^c$, $D^c$ | `connect(weights=..., delays=...)`, or `lengths=` with `velocity=` |
-| $\pi^c_{src}$ | `source=` with `reduce_ports=` |
-| $\pi^c_{tgt}$ | `ref_port=` |
-| $h^c_{pre}$ | `coupling=` |
-| $h^m_{post}$ | `Subnetwork.set_post(port, ...)` |
-| $\Sigma_i$ | `Subnetwork.set_state_noise(name, sigma=...)` |
-| $\sigma^{in}_{i,m}$ | `Subnetwork.set_input_noise(port, sigma=...)` |
-| $s_{i,m}(t)$ | `Subnetwork.set_stimuli(...)`, with stimuli from `hwbs.stimuli` |
-| $T_w$ | `window=` of a `mean` bridge |
-| $\Delta_{mon}$, $T_{mon}$, $T^{+}_{mon}$ | a monitor's `dt=`, `window=`, `align=` |
-
 ## Limitations
 
 - **Inputs are frozen across a step.** The input of a step is computed once, at its start,
   and held through the stages of `heun` or `rk4`. Under instantaneous (zero-delay) coupling
   this costs those methods their order: they converge at first order in the coupling term. The
   same holds for a stimulus that varies within a step, while one constant over each step, such
-  as a pulse with its edges on the grid, costs nothing.
+  as a pulse with its edges on the grid, costs nothing. The rule itself is in the theory,
+  under [Timing and causality](theory.md#timing-and-causality).
 - **A slow subnetwork reading a fast one** is driven, over its whole step, by what the bridge
   returns at the step's start. The error is first order in the slow step.
 - **Not supported:** adaptive time steps, spiking or event-driven models, and running one

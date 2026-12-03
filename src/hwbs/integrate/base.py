@@ -11,7 +11,7 @@ class Stepper(Protocol):
     Shape-agnostic: the same stepper serves one node or a vmapped subnetwork. The input is a
     callable of stage time (ms from the start of the step) rather than an array, so that a
     per-stage evaluation of delayed inputs can be added later without changing this interface;
-    v1 returns the same `u` for every stage.
+    for now it returns the same `u` for every stage.
 
     `sigma` is the diagonal of the state-noise diffusion coefficient, broadcasting against `x`,
     and `eta` the step's standard normals, one per entry of `x`; both are `None` without state

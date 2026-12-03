@@ -147,7 +147,7 @@ The validation notebooks in `docs/validation/` need TVB, so they are stored with
 outputs and re-run by hand (the command is on their [index page](validation/index.md)) after a
 change that could move their numbers.
 
-The [theory](theory/modeling.md) and the [trained-model format](reference/trained-model-format.md)
+The [theory](theory.md) and the [trained-model format](reference/trained-model-format.md)
 are normative. A change to either, or to the public API, is a design decision. Propose it in an
 issue first.
 

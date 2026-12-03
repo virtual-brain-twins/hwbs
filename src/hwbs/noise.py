@@ -1,6 +1,6 @@
 """Noise amplitudes and PRNG keys.
 
-Sigma is diagonal in v1: one diffusion coefficient per state variable, in
+Sigma is diagonal: one diffusion coefficient per state variable, in
 [state] * ms^-1/2, possibly varying across nodes. It is consumed inside the stepper, which
 owns the sqrt(dt) scaling. The input noise sigma_in of a discrete-time model is a per-step
 amplitude in the units of its port, added after h_post.
@@ -47,7 +47,7 @@ MAX_BLOCK_NORMALS = 1 << 22  # the most a block may hold: 32 MB at float64
 
 def state_variable(model: ContinuousModel | DiscreteModel, name: str, where: str) -> str:
     """The state variable `name` names, for state noise: never an input port, even one of the
-    same name, since input noise is another quantity (modeling.md)."""
+    same name, since input noise is another quantity (theory.md)."""
     if name not in model.state_vars:
         raise PortError(
             f"{where}: '{name}' is not a state variable {list(model.state_vars)}; state noise "

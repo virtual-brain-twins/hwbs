@@ -380,7 +380,7 @@ class Subnetwork:
         where = f"subnetwork '{self._name}'"
         if not self.discrete:
             # A continuous-time port is generally consumed non-linearly, and the SDE formalism
-            # gives a non-linear function of white noise no meaning (modeling.md).
+            # gives a non-linear function of white noise no meaning (theory.md).
             raise ConfigurationError(
                 f"{where}: input noise is for discrete-time models only; for a continuous-time "
                 "model, set state noise on the state variable instead (set_state_noise)"

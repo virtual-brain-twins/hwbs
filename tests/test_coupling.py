@@ -98,7 +98,7 @@ class TestDelays:
     @pytest.mark.parametrize("method", ["euler", "heun"])
     def test_converges_to_the_dde_solution(self, method):
         """A single delayed node against its reference DDE solution. First order for both:
-        the input of a step is held fixed across its stages (modeling.md, §Bridging), so heun
+        the input of a step is held fixed across its stages (theory.md, §Bridging), so heun
         loses its order to delayed coupling as it does to instantaneous coupling."""
         a, b, tau = -0.5, -1.0, 1.0
         dts = np.array([0.04, 0.02, 0.01, 0.005])

@@ -1,7 +1,7 @@
 """`TimeSeries`: a stimulus given as samples, read at each step through a bridge.
 
 The series is `K` samples `v_0 .. v_{K-1}`, sample `k` stamped `start + k dt`, and zero outside
-them: the bridge reads the zero-extended series. As for a connection (modeling.md, §Bridging):
+them: the bridge reads the zero-extended series. As for a connection (theory.md, §Bridging):
 
 - `floor` returns the sample at or before `t`, so sample `k` holds on
   `[start + k dt, start + (k + 1) dt)`;

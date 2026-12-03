@@ -5,7 +5,7 @@ It supersedes the provisional `.npz` layout in the docstring of `models/ann/rssm
 
 hwbs owns this format. A training package that wants its models simulated in hwbs exports to it.
 `ndsr` is the first such producer; Appendix A maps its models onto the format. Notation follows
-`modeling.md`. Symbols that are local to this document are listed in §5.1.
+`theory.md`. Symbols that are local to this document are listed in §5.1.
 
 ---
 
@@ -27,7 +27,7 @@ own randomness is in $\varepsilon_k$, a vector of independent standard normals. 
 deterministic function of its arguments, so a step can be reproduced exactly given
 $\varepsilon_k$, and $\varepsilon_k$ can be drawn by whoever runs the model. For a deterministic
 model, $\varepsilon$ is empty. This is the randomness internal to a probabilistic $F$ of
-`modeling.md`. The state and input noise of `modeling.md` are added by the simulator on top, and
+`theory.md`. The state and input noise of `theory.md` are added by the simulator on top, and
 are not part of the file.
 
 A model type fixes the structure: how the state, inputs, noise and observation relate. Within
@@ -118,7 +118,7 @@ These symbols are local to this document:
 | $d_h$, $d_s$ | the sizes of $h$ and $s$ |
 | $d_v$ | the size of $v$ |
 | $R$ | the rank of the low-rank part of an `lpv` cell |
-| $\varepsilon$ | the standard normals that drive a probabilistic $F$, $d_s$ of them per step. Distinct from the $\eta$ of `modeling.md`, the state noise the simulator adds |
+| $\varepsilon$ | the standard normals that drive a probabilistic $F$, $d_s$ of them per step. Distinct from the $\eta$ of `theory.md`, the state noise the simulator adds |
 
 - **Dense layer.** $\mathrm{Dense}(v) = W v + b$, where `W` has shape `(out, in)` and `b` has
   shape `(out,)`.
@@ -386,7 +386,7 @@ are a [`DiscreteModel`](api/models.md#hwbs.DiscreteModel):
 reject the other. `hwbs.models.ann.load(path)` dispatches on `model`. The cell is a part of
 the model, not a model class of its own: every cell of §5.3 is a class in
 `hwbs.models.ann.cells`, shared by both model types. Scaling happens inside `step` and `observe`, so ports, $\theta$ and the input-noise
-amplitude $\sigma^{in}$ are all in physical units, as `modeling.md` requires.
+amplitude $\sigma^{in}$ are all in physical units, as `theory.md` requires.
 
 ## 11. Not in version 1
 

@@ -1,7 +1,7 @@
 """The pass-through stepper of a discrete-time model.
 
 There is nothing to integrate: the step is F itself, x_{k+1} = F(x_k, theta, I_k), plus the
-state noise sqrt(dt) Sigma eta of modeling.md. The noise is scaled here, as for the continuous
+state noise sqrt(dt) Sigma eta of theory.md. The noise is scaled here, as for the continuous
 schemes, so that its sqrt(dt) sits in one place for both formalisms.
 """
 
