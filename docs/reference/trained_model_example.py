@@ -28,7 +28,7 @@ arrays = {
 
 meta = {
     "format": "hwbs-trained-model",
-    "version": 1,
+    "version": "0.1",
     "model": "deterministic_rnn",
     "dt": 1.0,
     "observables": [{"name": "y", "units": "mV"}],

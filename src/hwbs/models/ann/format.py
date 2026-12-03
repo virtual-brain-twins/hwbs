@@ -1,4 +1,4 @@
-"""Reading and validating trained-model files (docs/reference/trained-model-format.md, version 1).
+"""Reading and validating trained-model files (docs/reference/trained-model-format.md, version 0.1).
 
 Host-side NumPy. `read` opens the container (§2); `parse` checks the metadata (§3, §4, the
 members of §5) and every array's dtype and values (§6). The arrays are then offered through
@@ -29,7 +29,8 @@ from hwbs.models.ann.layers import ACTIVATIONS, MLP, check_shape
 from hwbs.models.ann.trained import TRANSFORMS, Column, Scaling, TrainedModel
 
 FORMAT = "hwbs-trained-model"
-VERSION = 1
+# The format versions this reader reads (§9). Before 1.0, any version may break the previous one.
+VERSIONS = ("0.1",)
 # Model type -> the cells it accepts (§1, §5.3).
 CELLS: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {"deterministic_rnn": ("residual_mlp", "lpv", "gru"), "rssm": ("gru", "lstm")}
@@ -114,9 +115,10 @@ def parse(meta: object, arrays: Mapping[str, Any], where: str) -> Contents:
             f"{where}: meta.format is {meta.get('format')!r}; expected {FORMAT!r}"
         )
     version = meta.get("version")
-    if version != VERSION or isinstance(version, bool):
+    if not isinstance(version, str) or version not in VERSIONS:
+        reads = ", ".join(repr(v) for v in VERSIONS)
         raise ConfigurationError(
-            f"{where}: meta.version {version!r} is not one this reader knows; it reads {VERSION}"
+            f"{where}: meta.version {version!r} is not one this reader reads; it reads {reads}"
         )
     _members(meta, "meta", _META, ("provenance",), where)
 

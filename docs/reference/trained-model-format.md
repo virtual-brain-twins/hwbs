@@ -1,6 +1,6 @@
 # Trained-model file format
 
-**Normative** for the trained-model files hwbs reads. This document specifies format version 1.
+**Normative** for the trained-model files hwbs reads. This document specifies format version 0.1.
 
 hwbs owns this format. A training package that wants its models simulated in hwbs, a
 *producer*, exports to it, and this page is for whoever writes that exporter. To use a file
@@ -35,7 +35,7 @@ are added by the simulator on top, and are not part of the file.
 
 A model type fixes the structure: how the state, inputs, noise and observation relate. Within
 a type, the **cell**, the recurrent map at the core of $F$, is chosen from the cells of [§5.3].
-Format version 1 defines two model types:
+Format version 0.1 defines two model types:
 
 | `model` | Description | Cells | Stochastic |
 | --- | --- | --- | --- |
@@ -64,7 +64,7 @@ The JSON object `meta` has the following members:
 | Member | Type | Required | Content |
 | --- | --- | --- | --- |
 | `format` | string | yes | Always `"hwbs-trained-model"`. |
-| `version` | integer | yes | Format version, `1` for this document ([§9]). |
+| `version` | string | yes | Format version, `"0.1"` for this document ([§9]). |
 | `model` | string | yes | Model type: `"deterministic_rnn"` or `"rssm"`. |
 | `dt` | number | yes | $\Delta$, the training sampling interval, in ms. Positive. |
 | `observables` | array of columns | yes | One per output port, in output order ([§4]). Non-empty. |
@@ -321,7 +321,7 @@ $d_h$ inputs, and `decoder/W0` takes $d_h + d_s$.
 A reader rejects a file, naming the entry at fault, when any of the following holds:
 
 - `meta` is missing, is not valid JSON, or has the wrong `format`.
-- `version` is one the reader does not know.
+- `version` is not one the reader reads ([§9]).
 - `model` or `cell.type` is unknown, the cell is not one the model type accepts, or a required
   member of `meta`, of a column or of `architecture` is missing.
 - A member is unknown anywhere except under `provenance`.
@@ -377,10 +377,19 @@ members:
 
 ## 9. Versioning
 
-`version` is a single integer. A change that alters how an existing file is read bumps it. That
-includes a new required member, a changed meaning, and a changed array layout. A new model type,
-a new cell, or a new optional member does not, as long as files that were valid before still
-are and still mean the same. A reader rejects versions it does not know.
+`version` is a string `"X.Y"`: a major and a minor version, each a non-negative integer.
+
+- **From 1.0 on**, a change that alters how an existing file is read bumps the major version and
+  resets the minor one. That includes a new required member, a changed meaning and a changed
+  array layout. A change that only adds bumps the minor version: a new model type, a new cell, or
+  a new optional member, as long as files that were valid before still are and still mean the
+  same. A reader reads the files of its own major version, up to its own minor version.
+- **Before 1.0**, the format is not yet stable: any change bumps the minor version, whether it
+  adds or breaks. A reader reads the versions it lists, which may be the latest alone.
+
+A producer writes the version of this document that it implements. A reader rejects any other
+version, and names the versions it reads. The version of the format is independent of the
+version of hwbs.
 
 ## 10. How hwbs reads a file
 
@@ -406,7 +415,7 @@ the model, not a model class of its own: every cell of [§5.3] is a class in
 `observe`, so ports, $\theta$ and the input-noise amplitude $\sigma^{in}$ are all in physical
 units, as the [Theory](../theory.md#input-noise) requires.
 
-## 11. Not in version 1
+## 11. Not in version 0.1
 
 - **A stochastic counterpart of `deterministic_rnn`.** Noise in the state update will come as a
   separate model type over the same cells ([§5.3]), so that `deterministic_rnn` keeps its simpler
@@ -441,4 +450,4 @@ and $g$. [§7] checks it against hwbs.
 [§8]: #8-provenance
 [§9]: #9-versioning
 [§10]: #10-how-hwbs-reads-a-file
-[§11]: #11-not-in-version-1
+[§11]: #11-not-in-version-01

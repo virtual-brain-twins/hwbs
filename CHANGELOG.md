@@ -19,4 +19,4 @@ First release.
 - `simulate(parameters=...)`: overrides that `jax.vmap` and `jax.grad` reach, keyed by name:
   of a subnetwork, or of a connection or stimulus given `name=`.
 - Models: Wilson–Cowan, Jansen–Rit, reduced Wong–Wang, Montbrió–Pazó–Roxin, linear; trained
-  `DeterministicRNN` and `RSSM` read from the trained-model file format.
+  `DeterministicRNN` and `RSSM` read from the trained-model file format, version 0.1.

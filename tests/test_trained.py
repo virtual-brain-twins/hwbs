@@ -518,7 +518,8 @@ class TestValidation:
         ("name", "edit", "match"),
         [
             ("lpv", _set(("format",), "other"), r"meta.format is 'other'; expected"),
-            ("lpv", _set(("version",), 2), "meta.version 2 is not one this reader knows"),
+            ("lpv", _set(("version",), "0.2"), "meta.version '0.2' is not one this reader reads"),
+            ("lpv", _set(("version",), 1), "meta.version 1 is not one this reader reads; it reads"),
             ("lpv", _set(("dt",), _DELETE), r"meta lacks the required member\(s\) \['dt'\]"),
             ("lpv", _set(("note",), 1), r"meta has unknown member\(s\) \['note'\]"),
             ("lpv", _set(("model",), "ode"), "unknown meta.model 'ode'"),
@@ -743,9 +744,9 @@ class TestValidation:
 
     def test_errors_name_the_file(self, tmp_path):
         meta, arrays = raw("lpv")
-        meta["version"] = 7
+        meta["version"] = "7.0"
         path = save(tmp_path / "m.npz", meta, arrays)
-        with pytest.raises(ConfigurationError, match=r"model file '.*m\.npz': meta.version 7"):
+        with pytest.raises(ConfigurationError, match=r"model file '.*m\.npz': meta.version '7.0'"):
             load(path)
 
     def test_optional_parts(self):
