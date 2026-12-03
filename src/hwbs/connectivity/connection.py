@@ -29,8 +29,8 @@ if TYPE_CHECKING:
 class Connection:
     """One connection, as `Subnetwork.connect` and `Network.connect` return it.
 
-    It is the key under which `simulate(parameters=...)` overrides the connection's weights
-    and delays. It is not built directly: its arguments are those of `connect`.
+    It is not built directly: its arguments are those of `connect`. Given a `name` there,
+    its weights and delays can be overridden through `simulate(parameters={name: ...})`.
     """
 
     # W^c, D^c, pi^c_src, pi^c_tgt, h^c_pre and the bridge of one coupling. Delays are given
@@ -61,8 +61,14 @@ class Connection:
         max_delay: Time | None = None,
         min_velocity: float | None = None,
         max_fan_in: int | None = None,
+        name: str | None = None,
     ) -> None:
         where = label
+        if name is not None and (not isinstance(name, str) or not name):
+            raise ConfigurationError(f"{where}: name must be a non-empty string, got {name!r}")
+        self.name = name
+        """How `simulate(parameters=...)` refers to the connection; None if it was given
+        none."""
         src_subnet, src_ports = source
         tgt_subnet, tgt_port = target
         shape = (tgt_subnet.size, src_subnet.size)
@@ -254,7 +260,9 @@ class Connection:
         ports = self.source_ports[0] if len(self.source_ports) == 1 else list(self.source_ports)
         return (
             f"Connection({self.source.name}:{ports!r} -> {self.target.name}:{self.target_port!r}, "
-            f"coupling={self.coupling!r})"
+            f"coupling={self.coupling!r}"
+            + ("" if self.name is None else f", name='{self.name}'")
+            + ")"
         )
 
 

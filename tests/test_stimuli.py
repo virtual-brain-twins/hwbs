@@ -147,17 +147,14 @@ class TestSpec:
         np.testing.assert_allclose(s, np.tanh(2.0), rtol=1e-6)
 
     def test_parameters_rejects(self):
-        drive = Constant("u", value=1.0)
-        stray = Constant("u", value=1.0)
-        net = probe(drive)
-        with pytest.raises(ConfigurationError, match="not set on any subnetwork"):
-            net.simulate(init={"p": "zeros"}, T=0.1, parameters={stray: {"value": 2.0}})
+        net = probe(Constant("u", value=1.0, name="drive"))
+        with pytest.raises(ConfigurationError, match="'stray', which is not in the network"):
+            net.simulate(init={"p": "zeros"}, T=0.1, parameters={"stray": {"value": 2.0}})
         with pytest.raises(ConfigurationError, match="unknown entries"):
-            net.simulate(init={"p": "zeros"}, T=0.1, parameters={drive: {"amplitude": 2.0}})
-        series = TimeSeries("u", np.ones(4), dt=0.1)
-        net = probe(series)
+            net.simulate(init={"p": "zeros"}, T=0.1, parameters={"drive": {"amplitude": 2.0}})
+        net = probe(TimeSeries("u", np.ones(4), dt=0.1, name="series"))
         with pytest.raises(ConfigurationError, match=r"expected \(4,\)"):
-            net.simulate(init={"p": "zeros"}, T=0.1, parameters={series: {"values": np.ones(5)}})
+            net.simulate(init={"p": "zeros"}, T=0.1, parameters={"series": {"values": np.ones(5)}})
 
 
 class TestTimeCourses:
@@ -359,14 +356,13 @@ class TestBitwise:
         spec = probe(
             Pulse("u", amplitude=[1.0, 2.0, 3.0], onset=0.2, duration=0.3, weights=[0.5, 0.0, 1.0])
         )
-        pulse = Pulse("u", amplitude=1.0, onset=0.0, duration=0.1)
-        overridden = probe(pulse)
+        overridden = probe(Pulse("u", amplitude=1.0, onset=0.0, duration=0.1, name="pulse"))
         _, a = recorded(spec, T=1.0)
         _, b = recorded(
             overridden,
             T=1.0,
             parameters={
-                pulse: {
+                "pulse": {
                     "amplitude": [1.0, 2.0, 3.0],
                     "onset": 0.2,
                     "duration": 0.3,
@@ -377,15 +373,18 @@ class TestBitwise:
         np.testing.assert_array_equal(a, b)
 
     def test_overrides_do_not_recompile(self):
-        series = TimeSeries("u", np.ones(10), dt=0.1)
-        drive = Constant("u", value=1.0)
+        series = TimeSeries("u", np.ones(10), dt=0.1, name="series")
+        drive = Constant("u", value=1.0, name="drive")
         net = probe(series, drive)
         net.simulate(init={"p": "zeros"}, T=1.0)
         compiled = loop.record._cache_size()  # pyright: ignore[reportAttributeAccessIssue]
         _, s = recorded(
             net,
             T=1.0,
-            parameters={series: {"values": np.arange(10.0)}, drive: {"weights": [0.0, 1.0, 2.0]}},
+            parameters={
+                "series": {"values": np.arange(10.0)},
+                "drive": {"weights": [0.0, 1.0, 2.0]},
+            },
         )
         assert loop.record._cache_size() == compiled  # pyright: ignore[reportAttributeAccessIssue]
         np.testing.assert_array_equal(s, np.arange(10.0)[:, None] + [0.0, 1.0, 2.0])
@@ -464,11 +463,11 @@ class TestAccuracy:
 
 class TestTransformations:
     def test_vmap_over_amplitude_equals_a_loop(self, rtol):
-        pulse = Pulse("e", amplitude=0.5, onset=0.5, duration=1.0)
+        pulse = Pulse("e", amplitude=0.5, onset=0.5, duration=1.0, name="pulse")
         net = wc_pair({"fast": [pulse], "slow": []})
 
         def run(amplitude):
-            res = net.simulate(init=INIT, T=3.0, parameters={pulse: {"amplitude": amplitude}})
+            res = net.simulate(init=INIT, T=3.0, parameters={"pulse": {"amplitude": amplitude}})
             return res["fast"][0].data
 
         amplitudes = jnp.array([0.0, 0.5, 1.0])
@@ -478,15 +477,15 @@ class TestTransformations:
 
     @pytest.mark.x64
     def test_grad_reaches_amplitudes_and_waveforms(self):
-        series = TimeSeries("e", np.zeros(20), dt=0.1)
-        pulse = Pulse("i", amplitude=0.0, onset=0.2, duration=0.5)
+        series = TimeSeries("e", np.zeros(20), dt=0.1, name="series")
+        pulse = Pulse("i", amplitude=0.0, onset=0.2, duration=0.5, name="pulse")
         net = wc_pair({"fast": [series, pulse], "slow": []})
 
         def cost(values, amplitude):
             res = net.simulate(
                 init=INIT,
                 T=3.0,
-                parameters={series: {"values": values}, pulse: {"amplitude": amplitude}},
+                parameters={"series": {"values": values}, "pulse": {"amplitude": amplitude}},
             )
             return jnp.sum(res["fast"][0].data[:, :, 0] ** 2)
 

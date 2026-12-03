@@ -13,8 +13,9 @@ may differ node by node. It owns its connections, its noise and its monitors.
 A **[`Network`](reference/api/network.md#hwbs.Network)** joins subnetworks and runs them with
 `simulate()`. A one-subnetwork network is the ordinary homogeneous case.
 
-Ports, parameters and subnetworks are addressed **by name**. Monitors are an ordered list,
-addressed **by index**.
+Ports, parameters and subnetworks are addressed **by name**, and so are connections and
+stimuli when they are given one (`name=`). Monitors are an ordered list, addressed **by
+index**.
 
 ## Ports and observables
 
@@ -55,6 +56,8 @@ transformation is then applied once, to the total.
 - **[Couplings](reference/api/coupling.md)** transform the source value, as in `Sigmoidal`. Some
   compare it with the target's own value, as `Difference` and `Kuramoto` do, through
   `ref_port=`.
+- **A name**, `connect(..., name="connectome")`, lets `simulate(parameters=...)` override the
+  weights and delays. An unnamed connection keeps the values it was declared with.
 
 ## Bridges
 
@@ -104,8 +107,9 @@ cortex.set_stimuli(Constant("u_e", value=drive), pulse)
 - **The time courses** are `Constant`, `Pulse` (a single pulse or a train), `Sinusoid`,
   `TimeSeries` (samples, read through a bridge and zero outside them) and `Function`, any JAX
   function of `t`.
-- **Its values are simulation parameters:** `simulate(parameters={pulse: {"amplitude": 80.0}})`
-  overrides them without recompiling, and they can be swept with `vmap` and differentiated.
+- **Its values are simulation parameters:** given a name, `Pulse(..., name="tms")`,
+  `simulate(parameters={"tms": {"amplitude": 80.0}})` overrides them without recompiling, and
+  they can be swept with `vmap` and differentiated.
 
 Stimuli run on the simulation clock: `t = 0` at the start of the recording, negative during
 the warm-up (see [Running](#running)).
@@ -135,8 +139,10 @@ dropping the axes they do not have.
   of the run begun from `init=`, so a warm-up runs at negative times. A continued run continues
   the clock, and its labels start where the previous run's ended.
 - **Sweeps and gradients.** `simulate(parameters=...)` overrides model parameters, weights,
-  delays and noise amplitudes for one run, in the spec's units. The values may be JAX
-  tracers, so `jax.vmap` and `jax.grad` work through `simulate` itself.
+  delays, noise amplitudes and stimuli for one run, in the spec's units. It is keyed by name:
+  subnetworks, connections and stimuli share one namespace, so each name is unique in the
+  network. The values may be JAX tracers, so `jax.vmap` and `jax.grad` work through
+  `simulate` itself, on a single value or on the whole dict.
 
 ### Precision
 

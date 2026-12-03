@@ -1,10 +1,11 @@
 """`simulate(parameters=...)`: the configured Params with some leaves replaced.
 
-The overrides are given in user units, under the names the spec uses -- `parameters`,
-`state_noise` and `input_noise` of a subnetwork by name, `weights`, `delays`, `lengths` and
-`velocity` of a connection by the handle `connect()` returned, and `weights`, the parameters and
-a series' `values` of a stimulus by the stimulus itself -- and are converted here into the
-`Params` the runtime takes. Everything not named keeps its configured value.
+The overrides are given in user units, each under the name of what it overrides -- subnetworks,
+connections and stimuli share one namespace -- and are converted here into the `Params` the
+runtime takes: `parameters`, `state_noise` and `input_noise` of a subnetwork; `weights`,
+`delays`, `lengths` and `velocity` of a connection; `weights`, the parameters and a series'
+`values` of a stimulus. Everything not named keeps its configured value. The keys are strings
+only, so the dict is a pytree JAX can flatten, and a whole `parameters=` can be batched.
 
 A sparse connection takes its per-edge quantities edge by edge, `(nnz,)` in the canonical order
 of `connectivity/sparse.py`; a scipy sparse `weights` replaces the pattern, on the host, within
@@ -62,45 +63,55 @@ def override(
     """
     if not isinstance(parameters, Mapping):
         raise ConfigurationError(
-            "parameters= must be a dict keyed by subnetwork name or connection, "
-            f"got {type(parameters).__name__}"
+            f"parameters= must be a dict keyed by name, got {type(parameters).__name__}"
         )
-    by_name = {s.name: s for s in subnets}
+    # Unique across the three kinds, as configure() has checked.
+    targets: dict[str, Subnetwork | tuple[int, Connection] | tuple[Subnetwork, int, Stimulus]]
+    targets = {s.name: s for s in subnets}
+    targets |= {c.name: (k, c) for k, c in enumerate(connections) if c.name is not None}
+    targets |= {
+        st.name: (s, k, st)
+        for s in subnets
+        for k, st in enumerate(s.stimuli)
+        if st.name is not None
+    }
     subnet_params = dict(params.subnets)
     connection_params = list(params.connections)
     for key, value in parameters.items():
-        if isinstance(key, str):
-            if key not in by_name:
-                raise ConfigurationError(
-                    f"parameters= names unknown subnetwork '{key}'; the network has {list(by_name)}"
-                )
+        if not isinstance(key, str):
+            raise TypeError(_not_a_name(key))
+        target = targets.get(key)
+        if target is None:
+            raise ConfigurationError(
+                f"parameters= names '{key}', which is not in the network; the names are "
+                f"{list(targets)}. A connection or a stimulus is named with name="
+            )
+        if isinstance(target, Subnetwork):
             plan = net.subnet(key)
             subnet_params[key] = _subnetwork(
-                by_name[key], plan.state_noise, plan.input_noise, subnet_params[key], value
+                target, plan.state_noise, plan.input_noise, subnet_params[key], value
             )
-        elif isinstance(key, Connection):
-            k = next((k for k, c in enumerate(connections) if c is key), None)
-            if k is None:
-                raise ConfigurationError(f"parameters= names {key.label}, not part of this network")
+        elif len(target) == 2:
+            k, c = target
             cp = net.connections[k]
-            connection_params[k] = _connection(key, cp, net, connection_params[k], value)
-        elif isinstance(key, Stimulus):
-            owner = next((s for s in subnets if any(st is key for st in s.stimuli)), None)
-            if owner is None:
-                raise ConfigurationError(
-                    f"parameters= names {key!r}, which is not set on any subnetwork of this network"
-                )
-            k = next(k for k, st in enumerate(owner.stimuli) if st is key)
+            connection_params[k] = _connection(c, cp, net, connection_params[k], value)
+        else:
+            owner, k, st = target
             current = subnet_params[owner.name]
             stimuli = list(current.stimuli)
-            stimuli[k] = _stimulus(key, owner, k, stimuli[k], value)
+            stimuli[k] = _stimulus(st, owner, stimuli[k], value)
             subnet_params[owner.name] = replace(current, stimuli=tuple(stimuli))
-        else:
-            raise TypeError(
-                "parameters= is keyed by subnetwork name, by the connection connect() "
-                f"returned, or by a stimulus, got {key!r}"
-            )
     return Params(subnets=subnet_params, connections=tuple(connection_params))
+
+
+def _not_a_name(key: object) -> str:
+    if isinstance(key, Connection | Stimulus):
+        what = "connection" if isinstance(key, Connection) else "stimulus"
+        return (
+            f"parameters= is keyed by name, not by the {what} object {key!r}; give it "
+            "name= and use that"
+        )
+    return f"parameters= is keyed by name, of a subnetwork, connection or stimulus; got {key!r}"
 
 
 def _subnetwork(
@@ -159,9 +170,9 @@ def _subnetwork(
 
 
 def _stimulus(
-    st: Stimulus, s: Subnetwork, k: int, current: StimulusParams, value: object
+    st: Stimulus, s: Subnetwork, current: StimulusParams, value: object
 ) -> StimulusParams:
-    where = f"parameters[{st!r} of subnetwork '{s.name}']"
+    where = f"parameters['{st.name}']"
     allowed = ("weights", *st.param_spec, *(("values",) if isinstance(st, TimeSeries) else ()))
     entries = _entries(value, allowed, where)
     result = current
@@ -201,7 +212,7 @@ def _finite(value: object, where: str, unbounded: bool = False) -> None:
 def _connection(
     c: Connection, cp: ConnectionPlan, net: NetworkPlan, current: ConnectionParams, value: object
 ) -> ConnectionParams:
-    where = f"parameters[{c.label}]"
+    where = f"parameters['{c.name}']"
     entries = _entries(value, CONNECTION_KEYS, where)
     shape = (c.target.size, c.source.size)
     result = current

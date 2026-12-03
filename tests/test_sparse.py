@@ -58,7 +58,7 @@ def network(
     connection=None,
 ):
     """A source of two oscillating ports, read through a pi_src mixing both, by a target at
-    another rate."""
+    another rate, through the connection named 'conn'."""
     src = hwbs.Subnetwork(Linear(A, ["a", "b"]), name="src", size=N_SRC, method="heun", dt=dt_src)
     tgt = hwbs.Subnetwork(Linear(A, ["a", "b"]), name="tgt", size=N_TGT, method="heun", dt=dt_tgt)
     for s in (src, tgt):
@@ -80,6 +80,7 @@ def network(
         weights=weights,
         reduce_ports=[0.7, -0.3],
         bridge=bridge,
+        name="conn",
         **connection,
     )
     return net, conn
@@ -242,10 +243,10 @@ class TestSupport:
         support = edges_of(p)
         e = int(np.flatnonzero((support.rows == 0) & (support.cols == 3))[0])
         assert support.values[e] == 0.0
-        net, conn = network(p)
+        net, _ = network(p)
         values = support.values.copy()
         values[e] = 0.9
-        swept = net.simulate(init=INIT, T=T, parameters={conn: {"weights": values}})
+        swept = net.simulate(init=INIT, T=T, parameters={"conn": {"weights": values}})
         raised = pattern()
         raised.data[(raised.row == 0) & (raised.col == 3)] = 0.9
         assert_same(outputs(swept), outputs(network(raised)[0].simulate(init=INIT, T=T)))
@@ -257,17 +258,17 @@ class TestSupport:
 class TestOverrides:
     def test_values_equal_the_spec(self):
         p = pattern()
-        net, conn = network(p)
+        net, _ = network(p)
         scaled = p.copy()
         scaled.data = 2.0 * scaled.data
         support = edges_of(scaled)
-        got = net.simulate(init=INIT, T=T, parameters={conn: {"weights": support.values}})
+        got = net.simulate(init=INIT, T=T, parameters={"conn": {"weights": support.values}})
         assert_same(outputs(got), outputs(network(scaled)[0].simulate(init=INIT, T=T)))
 
     @pytest.mark.parametrize("spelling", ["dense", "per edge", "sparse"])
     def test_lengths_equal_the_spec(self, spelling):
         p = pattern()
-        net, conn = network(p, connection={"max_delay": 3.0})
+        net, _ = network(p, connection={"max_delay": 3.0})
         longer = 1.3 * LENGTHS
         support = edges_of(p)
         on_edges = longer[support.rows, support.cols]
@@ -276,7 +277,7 @@ class TestOverrides:
             "per edge": on_edges,
             "sparse": scipy.sparse.coo_array((on_edges, (support.rows, support.cols)), p.shape),
         }[spelling]
-        got = net.simulate(init=INIT, T=T, parameters={conn: {"lengths": given}})
+        got = net.simulate(init=INIT, T=T, parameters={"conn": {"lengths": given}})
         declared = network(p, connection={"lengths": longer, "max_delay": 3.0})[0]
         declared = declared.simulate(init=INIT, T=T)
         assert_same(outputs(got), outputs(declared))
@@ -284,16 +285,16 @@ class TestOverrides:
     def test_delays_per_edge_equal_the_spec(self):
         p = pattern()
         ms = np.round(LENGTHS / 2.0, 2)
-        net, conn = network(p, connection={"lengths": None, "velocity": None, "delays": ms})
+        net, _ = network(p, connection={"lengths": None, "velocity": None, "delays": ms})
         support = edges_of(p)
         got = net.simulate(
-            init=INIT, T=T, parameters={conn: {"delays": 0.5 * ms[support.rows, support.cols]}}
+            init=INIT, T=T, parameters={"conn": {"delays": 0.5 * ms[support.rows, support.cols]}}
         )
         declared = network(p, connection={"lengths": None, "velocity": None, "delays": 0.5 * ms})
         assert_same(outputs(got), outputs(declared[0].simulate(init=INIT, T=T)))
 
     def test_pattern_equals_the_spec_without_recompiling(self):
-        net, conn = network(pattern(), connection={"max_fan_in": N_SRC})
+        net, _ = network(pattern(), connection={"max_fan_in": N_SRC})
         net.simulate(init=INIT, T=T)
         compiled = loop.record._cache_size()  # pyright: ignore[reportAttributeAccessIssue]
         others = [
@@ -301,7 +302,8 @@ class TestOverrides:
             for seed in (2, 3)
         ]
         got = [
-            net.simulate(init=INIT, T=T, parameters={conn: {"weights": other}}) for other in others
+            net.simulate(init=INIT, T=T, parameters={"conn": {"weights": other}})
+            for other in others
         ]
         assert loop.record._cache_size() == compiled  # pyright: ignore[reportAttributeAccessIssue]
         for other, res in zip(others, got, strict=True):
@@ -312,18 +314,18 @@ class TestOverrides:
         """Dense lengths are read afresh on a new pattern, and bound by max_delay there."""
         far = LENGTHS.copy()
         far[2, 0] = 50.0  # off the configured support
-        net, conn = network(pattern(), connection={"lengths": far, "max_fan_in": N_SRC})
+        net, _ = network(pattern(), connection={"lengths": far, "max_fan_in": N_SRC})
         reaching = MASK.copy()
         reaching[2, 0] = True
         with pytest.raises(ConfigurationError, match="gives delays up to 25 ms, beyond max_delay"):
-            net.simulate(init=INIT, T=T, parameters={conn: {"weights": pattern(reaching)}})
+            net.simulate(init=INIT, T=T, parameters={"conn": {"weights": pattern(reaching)}})
 
     def test_pattern_wider_than_the_layout(self):
-        net, conn = network(pattern(MASK & (np.arange(N_TGT) != 4)[:, None]))
+        net, _ = network(pattern(MASK & (np.arange(N_TGT) != 4)[:, None]))
         with pytest.raises(
             ConfigurationError, match="target node 4 has 6 incoming edges, beyond the fan-in width"
         ):
-            net.simulate(init=INIT, T=T, parameters={conn: {"weights": pattern()}})
+            net.simulate(init=INIT, T=T, parameters={"conn": {"weights": pattern()}})
 
     @pytest.mark.parametrize(
         ("weights", "error", "match"),
@@ -339,32 +341,32 @@ class TestOverrides:
         ids=["dense", "short", "bcoo"],
     )
     def test_rejects_for_a_sparse_connection(self, weights, error, match):
-        net, conn = network(pattern())
+        net, _ = network(pattern())
         with pytest.raises(error, match=match):
-            net.simulate(init=INIT, T=T, parameters={conn: {"weights": weights}})
+            net.simulate(init=INIT, T=T, parameters={"conn": {"weights": weights}})
 
     def test_rejects_sparse_for_a_dense_connection(self):
-        net, conn = network(WEIGHTS)
+        net, _ = network(WEIGHTS)
         with pytest.raises(ConfigurationError, match="declared dense"):
-            net.simulate(init=INIT, T=T, parameters={conn: {"weights": pattern()}})
+            net.simulate(init=INIT, T=T, parameters={"conn": {"weights": pattern()}})
 
     def test_static_delays_keep_their_pattern(self):
-        net, conn = network(pattern(), bridge="nearest")
+        net, _ = network(pattern(), bridge="nearest")
         with pytest.raises(ConfigurationError, match="the pattern cannot be replaced"):
-            net.simulate(init=INIT, T=T, parameters={conn: {"weights": pattern()}})
+            net.simulate(init=INIT, T=T, parameters={"conn": {"weights": pattern()}})
         support = edges_of(pattern())
-        net.simulate(init=INIT, T=T, parameters={conn: {"weights": support.values}})
+        net.simulate(init=INIT, T=T, parameters={"conn": {"weights": support.values}})
 
 
 class TestSweepsAndGradients:
     def test_vmap_over_values_equals_a_loop(self, rtol):
         p = pattern()
-        net, conn = network(p)
+        net, _ = network(p)
         support = edges_of(p)
         batch = jnp.stack([support.values, -support.values, 0.5 * support.values])
 
         def run(values):
-            return net.simulate(init=INIT, T=T, parameters={conn: {"weights": values}})["tgt"][
+            return net.simulate(init=INIT, T=T, parameters={"conn": {"weights": values}})["tgt"][
                 0
             ].data
 
@@ -376,11 +378,11 @@ class TestSweepsAndGradients:
     def test_grad_on_the_support(self):
         """The gradient lives on the stored edges, the stored zero among them."""
         p = pattern()
-        net, conn = network(p)
+        net, _ = network(p)
         support = edges_of(p)
 
         def cost(values):
-            res = net.simulate(init=INIT, T=T, parameters={conn: {"weights": values}})
+            res = net.simulate(init=INIT, T=T, parameters={"conn": {"weights": values}})
             return jnp.sum(res["tgt"][0].data ** 2)
 
         values = jnp.asarray(support.values)

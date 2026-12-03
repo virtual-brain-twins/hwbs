@@ -139,7 +139,9 @@ class TestNetwork:
 
     def test_names_unique_at_configure(self):
         net = hwbs.Network([_wc("a"), _wc("a")])
-        with pytest.raises(ConfigurationError, match=r"unique; repeated: \['a'\]"):
+        with pytest.raises(
+            ConfigurationError, match=r"unique .* repeated are 'a': subnetwork 'a', subnetwork 'a'"
+        ):
             net.configure()
 
     def test_configure_without_T(self):

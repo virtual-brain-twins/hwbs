@@ -24,12 +24,22 @@ class Constant(Stimulus):
         value: In the units of the port; a scalar, or `(size,)` for one value per node.
         weights: The weight of each node, a scalar or `(size,)`; zero leaves a node
             unstimulated.
+        name: How `simulate(parameters=...)` refers to the stimulus, to override its values;
+            without one, they keep the values given here. Unique in the network, among the
+            names of its subnetworks and connections too.
     """
 
     param_spec = MappingProxyType({"value": ParamSpec()})
 
-    def __init__(self, port: PortName, *, value: ArrayLike, weights: ArrayLike = 1.0) -> None:
-        super().__init__(port, weights=weights, parameters={"value": value})
+    def __init__(
+        self,
+        port: PortName,
+        *,
+        value: ArrayLike,
+        weights: ArrayLike = 1.0,
+        name: str | None = None,
+    ) -> None:
+        super().__init__(port, weights=weights, parameters={"value": value}, name=name)
 
     def value(self, t: Array, theta: Theta) -> Array:
         return jnp.asarray(theta["value"], dtype=jnp.result_type(t))
@@ -53,6 +63,9 @@ class Pulse(Stimulus):
         count: The number of pulses in the train; None for no end. Only with `period`.
         weights: The weight of each node, a scalar or `(size,)`; zero leaves a node
             unstimulated.
+        name: How `simulate(parameters=...)` refers to the stimulus, to override its values;
+            without one, they keep the values given here. Unique in the network, among the
+            names of its subnetworks and connections too.
     """
 
     # A train without end is held as an infinite count.
@@ -68,6 +81,7 @@ class Pulse(Stimulus):
         period: ArrayLike | None = None,
         count: int | None = None,
         weights: ArrayLike = 1.0,
+        name: str | None = None,
     ) -> None:
         parameters: dict[str, ArrayLike] = {
             "amplitude": amplitude,
@@ -87,7 +101,7 @@ class Pulse(Stimulus):
         elif count is not None:
             raise ConfigurationError(f"Pulse('{port}'): count= goes with period=")
         self.param_spec = MappingProxyType({name: ParamSpec() for name in parameters})
-        super().__init__(port, weights=weights, parameters=parameters)
+        super().__init__(port, weights=weights, parameters=parameters, name=name)
         if (self._parameters["duration"] < 0).any():
             raise ConfigurationError(f"{self._label}: duration must be non-negative")
         if self.periodic and (self._parameters["period"] <= 0).any():
@@ -119,6 +133,9 @@ class Sinusoid(Stimulus):
         phase: In radians, at `t = 0`; a scalar or `(size,)`.
         weights: The weight of each node, a scalar or `(size,)`; zero leaves a node
             unstimulated.
+        name: How `simulate(parameters=...)` refers to the stimulus, to override its values;
+            without one, they keep the values given here. Unique in the network, among the
+            names of its subnetworks and connections too.
     """
 
     param_spec = MappingProxyType(
@@ -137,11 +154,13 @@ class Sinusoid(Stimulus):
         frequency: ArrayLike,
         phase: ArrayLike = 0.0,
         weights: ArrayLike = 1.0,
+        name: str | None = None,
     ) -> None:
         super().__init__(
             port,
             weights=weights,
             parameters={"amplitude": amplitude, "frequency": frequency, "phase": phase},
+            name=name,
         )
 
     def value(self, t: Array, theta: Theta) -> Array:

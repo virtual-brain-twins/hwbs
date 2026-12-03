@@ -79,8 +79,9 @@ SPEC (mutable, validating)  ->  PLAN (frozen, static) + PARAMS (pytree)  ->  RUN
 - **Time is an integer.** Everything in the loop is integer arithmetic on base ticks. `dt` is an
   exact `Fraction` on the host (`Fraction(str(dt))` for user floats). Delays are the one
   float exception. No float comparison ever decides which grid point something lands on.
-- Ports, parameters and subnetworks are addressed **by name**; monitors are an ordered list
-  addressed **by index**.
+- Ports, parameters and subnetworks are addressed **by name**, and so are connections and
+  stimuli given `name=`: one namespace, that of `simulate(parameters=...)`. Monitors are an
+  ordered list addressed **by index**.
 - Errors quote user-facing names, not internal indices. Typed errors live in `errors.py`.
 - Validate eagerly where a single object suffices; everything cross-cutting at `configure()`.
 - What is not built is rejected explicitly (`NotImplementedError`), never silently absent.

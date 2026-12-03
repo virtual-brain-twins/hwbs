@@ -34,6 +34,7 @@ class Subnetwork:
         model: The model every node runs, a `ContinuousModel` or a `DiscreteModel`. Reusing
             one instance across simulations lets them share a compilation.
         name: How results, `init=`, `history=` and `parameters=` refer to this subnetwork.
+            Unique in the network, among the names of its connections and stimuli too.
         size: The number of nodes.
         parameters: Model parameters by name. A scalar broadcasts over the nodes, a `(size,)`
             array gives one value per node; parameters left out take their defaults.
@@ -194,8 +195,8 @@ class Subnetwork:
 
         Each adds `weights[i] * f_i(t)` to its input port of node `i`, summed with the couplings
         into the port before its `set_post` transformation. Several on one port add up. Ports,
-        shapes and time steps are checked here. A stimulus object belongs to one subnetwork:
-        it is the key by which `simulate(parameters=...)` overrides its values.
+        shapes and time steps are checked here. A stimulus object belongs to one subnetwork, so
+        that its name refers to one stimulus.
         """
         resolved = []
         for k, stimulus in enumerate(stimuli):
@@ -208,8 +209,8 @@ class Subnetwork:
             if stimulus._owner is not None and stimulus._owner is not self:
                 raise ConfigurationError(
                     f"{where}: already set on subnetwork '{stimulus._owner.name}'; a stimulus "
-                    "belongs to one subnetwork, since it is the key of its parameters= "
-                    "overrides. Make another for this one"
+                    "belongs to one subnetwork, so that its name refers to one stimulus. Make "
+                    "another for this one"
                 )
             if any(other is stimulus for other in stimuli[:k]):
                 raise ConfigurationError(f"{where}: listed more than once")
@@ -244,6 +245,7 @@ class Subnetwork:
         bridge: str | None = None,
         window: Time | None = None,
         max_fan_in: int | None = None,
+        name: str | None = None,
     ) -> Connection:
         """Connect this subnetwork's nodes among themselves.
 
@@ -288,12 +290,18 @@ class Subnetwork:
             max_fan_in: For a sparse `weights`, the most edges any one node may receive in a
                 later run. Defaults to the widest row given; declare it to swap in denser
                 patterns through `simulate(parameters=...)`.
+            name: How `simulate(parameters=...)` refers to the connection, to override its
+                weights and delays; without one, they keep the values given here. Unique in the
+                network, among the names of its subnetworks and stimuli too.
 
         Returns:
-            The connection, the handle by which `simulate(parameters=...)` overrides its
-            weights and delays.
+            The connection. For a sparse one, its `edges` give the order of per-edge overrides.
         """
-        label = f"intra-connection {len(self._connections)} of subnetwork '{self._name}'"
+        label = (
+            f"intra-connection {len(self._connections)} of subnetwork '{self._name}'"
+            if name is None
+            else f"connection '{name}' of subnetwork '{self._name}'"
+        )
         # The likely slip is Network.connect's (subnetwork, port) spelling, which would
         # otherwise surface as an unknown port.
         for what, end in (("source", source), ("target", target)):
@@ -319,6 +327,7 @@ class Subnetwork:
             max_delay=max_delay,
             min_velocity=min_velocity,
             max_fan_in=max_fan_in,
+            name=name,
         )
         self._connections.append(connection)
         self._revision += 1

@@ -74,6 +74,7 @@ class Network:
         bridge: str | None = None,
         window: Time | None = None,
         max_fan_in: int | None = None,
+        name: str | None = None,
     ) -> Connection:
         """Connect output port(s) of one subnetwork to an input port of another.
 
@@ -91,10 +92,13 @@ class Network:
             weights: `(n_target, n_source)`, indexed `[to, from]`; dense or scipy sparse.
 
         Returns:
-            The connection, the handle by which `simulate(parameters=...)` overrides its
-            weights and delays.
+            The connection. For a sparse one, its `edges` give the order of per-edge overrides.
         """
-        where = f"connection {len(self._connections)} of the network"
+        where = (
+            f"connection {len(self._connections)} of the network"
+            if name is None
+            else f"connection '{name}'"
+        )
         src = self._endpoint(source, "source", where)
         tgt = self._endpoint(target, "target", where)
         connection = Connection(
@@ -113,6 +117,7 @@ class Network:
             max_delay=max_delay,
             min_velocity=min_velocity,
             max_fan_in=max_fan_in,
+            name=name,
         )
         self._connections.append(connection)
         self._revision += 1
@@ -158,7 +163,7 @@ class Network:
         history: Mapping[str, ArrayLike] | None = None,
         key: Key | int | None = None,
         warmup: Time | None = None,
-        parameters: Mapping[Any, Any] | None = None,
+        parameters: Mapping[str, Any] | None = None,
     ) -> Result:
         """Run for `T` ms, after `warmup` ms whose output is discarded.
 
@@ -184,17 +189,18 @@ class Network:
                 stateful one (`Bold`) starts the recorded run past its own transient. From
                 `init`, the simulation clock reads `t = 0` at its end, so stimuli see the
                 warm-up at negative times.
-            parameters: Overrides for this run only, in the units of the spec. Each key is
-                what it overrides, and its value a dict:
+            parameters: Overrides for this run only, in the units of the spec. Each key is the
+                name of what it overrides: a subnetwork, or a connection or stimulus given
+                `name=`. Each value is a dict:
 
-                - a subnetwork's name: any of `'parameters'` (model parameters by name),
+                - for a subnetwork: any of `'parameters'` (model parameters by name),
                   `'state_noise'` and `'input_noise'` (sigma, by the name given to
                   `set_state_noise` / `set_input_noise`);
-                - a connection, as `connect` returned it: any of `'weights'`, and the delays
-                  as the connection was declared: `'delays'` (ms), or `'lengths'` and
-                  `'velocity'`. With bridge `'ceil'` or `'nearest'`, its delays are fixed;
-                - a stimulus given to `set_stimuli`: any of `'weights'`, its parameters by
-                  name, and `'values'` for a `TimeSeries`.
+                - for a connection: any of `'weights'`, and the delays as the connection was
+                  declared: `'delays'` (ms), or `'lengths'` and `'velocity'`. With bridge
+                  `'ceil'` or `'nearest'`, its delays are fixed;
+                - for a stimulus: any of `'weights'`, its parameters by name, and `'values'`
+                  for a `TimeSeries`.
 
                 A per-node value (model parameters, noise amplitudes, a stimulus's weights and
                 parameters) is a scalar, which applies to every node, or a `(size,)` array,
@@ -204,9 +210,9 @@ class Network:
                 `weights` replaces the pattern, with rows no wider than `max_fan_in`.
 
                 The values may be JAX tracers, so this is the route to sweeps with `vmap` and
-                gradients with `grad`. Noise overrides change amplitudes only: whether a
-                subnetwork draws is fixed by the spec. Delays must stay within the
-                connection's `max_delay`, checked here unless traced.
+                gradients with `grad`, over single values or the whole dict. Noise overrides
+                change amplitudes only: whether a subnetwork draws is fixed by the spec. Delays
+                must stay within the connection's `max_delay`, checked here unless traced.
 
         Returns:
             The monitor outputs and the final state.
@@ -227,9 +233,10 @@ class Network:
             W, L = rng.uniform(0, 0.4, (n, n)), rng.uniform(10, 80, (n, n))  # lengths in mm
 
             cortex = hwbs.Subnetwork(WilsonCowan(), name="cortex", size=n, method="heun", dt=0.1)
-            conn = cortex.connect(weights=W, source="e", target="e", lengths=L, velocity=5.0)
-            pulse = Pulse("e", amplitude=40.0, onset=200.0, duration=50.0)
-            cortex.set_stimuli(pulse)
+            cortex.connect(
+                weights=W, source="e", target="e", lengths=L, velocity=5.0, name="local"
+            )
+            cortex.set_stimuli(Pulse("e", amplitude=40.0, onset=200.0, duration=50.0, name="tms"))
             cortex.set_monitors(TemporalAverage("e", dt=1.0))
             net = hwbs.Network([cortex])
 
@@ -237,8 +244,8 @@ class Network:
             # delays would outgrow the history the connection was sized for (max_delay).
             res = net.simulate(init={"cortex": "zeros"}, T=1000.0, parameters={
                 "cortex": {"parameters": {"P": np.linspace(1.0, 1.5, n)}},
-                conn: {"weights": 0.5 * W, "velocity": 8.0},
-                pulse: {"amplitude": 80.0},
+                "local": {"weights": 0.5 * W, "velocity": 8.0},
+                "tms": {"amplitude": 80.0},
             })
             ```
         """

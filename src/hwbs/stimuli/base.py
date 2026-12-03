@@ -42,8 +42,8 @@ class Stimulus:
 
     Node `i` receives `weights[i] * f_i(t)`, summed with every coupling into the port. The
     concrete stimuli are `Constant`, `Pulse`, `Sinusoid`, `TimeSeries` and `Function`; attach
-    them with `Subnetwork.set_stimuli`. A stimulus object belongs to one subnetwork, and is the
-    key by which `simulate(parameters=...)` overrides its values.
+    them with `Subnetwork.set_stimuli`. A stimulus object belongs to one subnetwork. Given a
+    `name`, its values can be overridden through `simulate(parameters={name: ...})`.
     """
 
     # Declared per class, or per instance for a `Function`: the time-course parameters.
@@ -59,23 +59,34 @@ class Stimulus:
         *,
         weights: ArrayLike = 1.0,
         parameters: Mapping[str, ArrayLike] | None = None,
+        name: str | None = None,
     ) -> None:
         if not isinstance(port, str) or not port:
             raise ConfigurationError(
                 f"{type(self).__name__}: port must be an input port name, got {port!r}"
             )
+        if name is not None and (not isinstance(name, str) or not name):
+            raise ConfigurationError(
+                f"{type(self).__name__}('{port}'): name must be a non-empty string, got {name!r}"
+            )
         self._port = port
+        self._name = name
         self._weights = _per_node_value(weights, f"{self._label}: weights")
         self._parameters = {
             name: _per_node_value(v, f"{self._label}: {name}", name in self.unbounded)
             for name, v in (parameters or {}).items()
         }
-        # The subnetwork it is attached to; one at most, since the object is a parameters= key.
+        # The subnetwork it is attached to; one at most, so that its name names one stimulus.
         self._owner: Subnetwork | None = None
 
     @property
     def _label(self) -> str:
-        return f"{type(self).__name__}('{self._port}')"
+        return repr(self)
+
+    @property
+    def name(self) -> str | None:
+        """How `simulate(parameters=...)` refers to the stimulus; None if it was given none."""
+        return self._name
 
     @property
     def port(self) -> PortName:
@@ -119,7 +130,8 @@ class Stimulus:
             )
 
     def __repr__(self) -> str:
-        return f"{type(self).__name__}('{self._port}')"
+        name = "" if self._name is None else f", name='{self._name}'"
+        return f"{type(self).__name__}('{self._port}'{name})"
 
 
 class Resolved:
@@ -152,6 +164,9 @@ class Function(Stimulus):
             `simulate(parameters=...)`, swept with `vmap` and differentiated with `grad`.
         weights: The weight of each node, a scalar or `(size,)`; zero leaves a node
             unstimulated.
+        name: How `simulate(parameters=...)` refers to the stimulus, to override its values;
+            without one, they keep the values given here. Unique in the network, among the
+            names of its subnetworks and connections too.
     """
 
     def __init__(
@@ -161,6 +176,7 @@ class Function(Stimulus):
         *,
         parameters: Mapping[str, ArrayLike] | None = None,
         weights: ArrayLike = 1.0,
+        name: str | None = None,
     ) -> None:
         if not callable(f):
             raise TypeError(f"Function('{port}'): f must be callable, got {type(f).__name__}")
@@ -178,7 +194,7 @@ class Function(Stimulus):
         self._f = f
         self.per_node = parameters is not None
         self.param_spec = MappingProxyType({name: ParamSpec() for name in parameters or {}})
-        super().__init__(port, weights=weights, parameters=parameters)
+        super().__init__(port, weights=weights, parameters=parameters, name=name)
 
     def value(self, t: Array, theta: Theta) -> Array:
         return self._f(t, theta) if self.per_node else self._f(t)

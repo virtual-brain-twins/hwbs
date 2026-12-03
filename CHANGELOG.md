@@ -16,6 +16,7 @@ First release.
 - Warm-up, continuation from a final state, reproducible noise from a seed. One simulation
   clock, `t = 0` at the end of the warm-up, which a continued run continues, time labels
   included.
-- `simulate(parameters=...)`: overrides that `jax.vmap` and `jax.grad` reach.
+- `simulate(parameters=...)`: overrides that `jax.vmap` and `jax.grad` reach, keyed by name:
+  of a subnetwork, or of a connection or stimulus given `name=`.
 - Models: Wilson–Cowan, Jansen–Rit, reduced Wong–Wang, Montbrió–Pazó–Roxin, linear; trained
   `DeterministicRNN` and `RSSM` read from the trained-model file format.

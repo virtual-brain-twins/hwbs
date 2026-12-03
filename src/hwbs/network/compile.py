@@ -100,14 +100,12 @@ def compile_network(
     a subnetwork are harvested from it.
     """
     names = [s.name for s in subnets]
-    duplicates = sorted({n for n in names if names.count(n) > 1})
-    if duplicates:
-        raise ConfigurationError(f"subnetwork names must be unique; repeated: {duplicates}")
+    connections = ordered_connections(subnets, connected)
+    _check_names(subnets, connections)
 
     schedule = build_schedule([(s.name, s._dt) for s in subnets])
     ticks = schedule.ticks
 
-    connections = ordered_connections(subnets, connected)
     windows = [_window(c) for c in connections]
     derived = _derived(connections, windows, schedule)
     horizons = _horizons(names, connections, windows, schedule)
@@ -166,6 +164,27 @@ def compile_network(
         noise_block=noise.block_size(drawn),
     )
     return net, Params(subnets=params, connections=tuple(connection_params))
+
+
+def _check_names(subnets: Sequence[Subnetwork], connections: Sequence[Connection]) -> None:
+    """Subnetworks, connections and stimuli share one namespace, that of `parameters=`."""
+    named: dict[str, list[str]] = {}
+    for s in subnets:
+        named.setdefault(s.name, []).append(f"subnetwork '{s.name}'")
+    for c in connections:
+        if c.name is not None:
+            named.setdefault(c.name, []).append(c.label)
+    for s in subnets:
+        for st in s.stimuli:
+            if st.name is not None:
+                named.setdefault(st.name, []).append(f"{st!r} of subnetwork '{s.name}'")
+    repeated = {name: owners for name, owners in named.items() if len(owners) > 1}
+    if repeated:
+        spelled = "; ".join(f"'{name}': {', '.join(owners)}" for name, owners in repeated.items())
+        raise ConfigurationError(
+            "names must be unique across the network's subnetworks, connections and stimuli, "
+            f"since parameters= refers to each by its name; repeated are {spelled}"
+        )
 
 
 def ordered_connections(

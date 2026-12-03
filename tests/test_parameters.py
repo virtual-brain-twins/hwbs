@@ -14,6 +14,7 @@ from hwbs import monitors
 from hwbs.errors import ConfigurationError, ParameterRangeWarning, PortError
 from hwbs.models import Linear, WilsonCowan
 from hwbs.runtime import loop
+from hwbs.stimuli import Constant
 from hwbs.typing import ArrayLike
 from reference import LinearMap
 
@@ -23,14 +24,17 @@ X0 = np.array([[1.0], [0.0]])
 
 
 def delayed(bridge: str = "linear", weights: ArrayLike = W, dt: float = 0.1, **connection):
-    """Two scalar linear nodes coupled both ways through tracts of lengths L."""
+    """Two scalar linear nodes coupled both ways through tracts of lengths L, and the name of
+    the connection."""
     subnet = hwbs.Subnetwork(
         Linear([[-0.2]]), name="n", size=2, parameters={"gamma": 0.0}, method="heun", dt=dt
     )
     connection = {"lengths": L, "velocity": 2.0, "min_velocity": 1.0} | connection
-    conn = subnet.connect(weights=weights, source="x", target="x", bridge=bridge, **connection)
+    subnet.connect(
+        weights=weights, source="x", target="x", bridge=bridge, name="conn", **connection
+    )
     subnet.set_monitors(monitors.Raw("x"))
-    return hwbs.Network([subnet]), conn
+    return hwbs.Network([subnet]), "conn"
 
 
 def noisy_wc(sigma: ArrayLike = 0.1, P: ArrayLike = 1.0):
@@ -219,6 +223,34 @@ class TestSweepsAndGradients:
         for k in range(2):
             np.testing.assert_allclose(batched[k], run(Ps[k], e0[k]), rtol=10 * rtol)
 
+    def test_vmap_over_the_whole_dict(self, rtol):
+        """Keyed by name, `parameters=` is a pytree: batched as a whole, a subnetwork, a
+        connection and a stimulus together, each run equal to its slice run alone."""
+        net, conn = delayed()
+        (subnet,) = net.subnetworks
+        subnet.set_stimuli(Constant("x", value=0.5, name="drive"))
+        batch = {
+            "n": {"parameters": {"gamma": jnp.asarray([0.0, 0.1, 0.2])}},
+            conn: {"velocity": jnp.asarray(self.VELOCITIES)},
+            "drive": {"value": jnp.asarray([0.5, 1.0, 1.5])},
+        }
+
+        def run(p):
+            return net.simulate(init={"n": X0}, T=5.0, parameters=p)["n"][0].data
+
+        batched = jax.vmap(run)(batch)
+        for k in range(3):
+            one = jax.tree_util.tree_map(lambda v, k=k: v[k], batch)
+            np.testing.assert_allclose(batched[k], run(one), rtol=10 * rtol)
+        # in_axes by the same names: the connection held fixed.
+        axes = {"n": 0, conn: None, "drive": 0}
+        fixed = batch | {conn: {"velocity": 2.0}}
+        np.testing.assert_allclose(
+            jax.vmap(run, in_axes=(axes,))(fixed)[1],
+            run(jax.tree_util.tree_map(lambda v: v[1], batch) | {conn: {"velocity": 2.0}}),
+            rtol=10 * rtol,
+        )
+
     def test_vmap_over_keys(self, rtol):
         net = noisy_wc()
         keys = jax.random.split(jax.random.key(3), 2)
@@ -317,8 +349,12 @@ class TestChecks:
         ("parameters", "error", "match"),
         [
             ([1.0], ConfigurationError, "parameters= must be a dict"),
-            ({"nope": {}}, ConfigurationError, "unknown subnetwork 'nope'"),
-            ({3: {}}, TypeError, "keyed by subnetwork name, by the connection"),
+            (
+                {"nope": {}},
+                ConfigurationError,
+                r"'nope', which is not in the network; .*\['n', 'conn'\]",
+            ),
+            ({3: {}}, TypeError, "keyed by name, of a subnetwork, connection or stimulus; got 3"),
             ({"n": {"theta": {}}}, ConfigurationError, r"unknown entries \['theta'\]"),
             (
                 {"n": {"parameters": {"P": 1.0}}},
@@ -377,8 +413,39 @@ class TestChecks:
         with pytest.raises(ConfigurationError, match="declared with no delays"):
             net.simulate(init={"n": X0}, T=1.0, parameters={conn: {"delays": L}})
 
-    def test_foreign_connection(self):
+    def test_keys_are_names(self):
+        """Not the objects: a connection or a stimulus is overridden by the name it was given,
+        and without one it is not addressable."""
+        subnet = hwbs.Subnetwork(Linear([[-0.2]]), name="n", size=2, method="heun", dt=0.1)
+        conn = subnet.connect(weights=W, source="x", target="x")
+        drive = Constant("x", value=1.0)
+        subnet.set_stimuli(drive)
+        subnet.set_monitors(monitors.Raw("x"))
+        net = hwbs.Network([subnet])
+        for key, what in ((conn, "connection"), (drive, "stimulus")):
+            wrong: Any = {key: {"weights": W}}
+            with pytest.raises(TypeError, match=f"not by the {what} object .*; give it name="):
+                net.simulate(init={"n": X0}, T=1.0, parameters=wrong)
+        with pytest.raises(ConfigurationError, match=r"the names are \['n'\]\. .* name="):
+            net.simulate(init={"n": X0}, T=1.0, parameters={"conn": {"weights": W}})
+
+    def test_names_are_unique_across_kinds(self):
         net, _ = delayed()
-        _, other = delayed()
-        with pytest.raises(ConfigurationError, match="not part of this network"):
-            net.simulate(init={"n": X0}, T=1.0, parameters={other: {"weights": W}})
+        (subnet,) = net.subnetworks
+        subnet.set_stimuli(Constant("x", value=1.0, name="n"))
+        with pytest.raises(
+            ConfigurationError,
+            match=r"unique across .* repeated are 'n': subnetwork 'n', Constant\('x', name='n'\)",
+        ):
+            net.configure()
+        subnet.set_stimuli(Constant("x", value=1.0, name="conn"))
+        with pytest.raises(ConfigurationError, match=r"'conn': connection 'conn' of subnetwork"):
+            net.configure()
+
+    @pytest.mark.parametrize("name", ["", 3])
+    def test_names_are_nonempty_strings(self, name):
+        subnet = hwbs.Subnetwork(Linear([[-0.2]]), name="n", size=2, method="heun", dt=0.1)
+        with pytest.raises(ConfigurationError, match="name must be a non-empty string"):
+            subnet.connect(weights=W, source="x", target="x", name=name)
+        with pytest.raises(ConfigurationError, match="name must be a non-empty string"):
+            Constant("x", value=1.0, name=name)

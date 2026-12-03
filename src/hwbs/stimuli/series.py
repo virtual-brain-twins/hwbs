@@ -64,7 +64,7 @@ class TimeSeries(Stimulus):
         port: The input port driven.
         values: `(K,)`, every node receiving the same series, or `(K, size)`, one column per
             node; in the units of the port. They can be overridden, with the same shape,
-            through `simulate(parameters={series: {'values': ...}})`, and differentiated.
+            through `simulate(parameters={name: {'values': ...}})`, and differentiated.
         dt: The sampling interval, ms. It must be a multiple of the subnetwork's time step, or
             the step a multiple of it.
         start: The time of the first sample, ms on the simulation clock; may be negative, in
@@ -74,6 +74,9 @@ class TimeSeries(Stimulus):
         window: The averaging window of `bridge='mean'`, ms; defaults to the subnetwork's step.
         weights: The weight of each node, a scalar or `(size,)`; zero leaves a node
             unstimulated.
+        name: How `simulate(parameters=...)` refers to the stimulus, to override its values;
+            without one, they keep the values given here. Unique in the network, among the
+            names of its subnetworks and connections too.
     """
 
     def __init__(
@@ -86,8 +89,9 @@ class TimeSeries(Stimulus):
         bridge: str | None = None,
         window: Time | None = None,
         weights: ArrayLike = 1.0,
+        name: str | None = None,
     ) -> None:
-        super().__init__(port, weights=weights)
+        super().__init__(port, weights=weights, name=name)
         array = np.array(values, dtype=np.float64)
         if array.ndim not in (1, 2) or array.shape[0] == 0:
             raise ConfigurationError(
