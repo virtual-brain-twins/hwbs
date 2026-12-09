@@ -14,7 +14,7 @@ features are:
  `jax.vmap` and `jax.grad`, without recompiling.
 
 !!! warning
-    hwbs is in an early release. Before relying on its results, check them against an
+    hwbs is early-stage software. Before relying on its results, check them against an
     established simulator such as TVB, on the closest problem that both can simulate.
 
 ## Install
@@ -28,8 +28,10 @@ hwbs needs Python 3.12 or later.
 
 ## Example
 
-A Wilson–Cowan cortex with delays, coupled both ways to a Montbrió–Pazó–Roxin thalamus, with
-two different integration methods.
+Here is a minimal example with limited scientific value, but demonstrating the concepts of
+coupling different models. We build cortical network with a Wilson–Cowan model, and couple
+it both ways to a Montbrió–Pazó–Roxin thalamus. Each subnetwork uses a different integration
+methods.
 
 ```python
 import numpy as np
@@ -49,10 +51,8 @@ thalamus = hwbs.Subnetwork(MontbrioPazoRoxin(), name="thalamus", size=m, method=
 thalamus.set_monitors(TemporalAverage("r", dt=1.0))
 
 net = hwbs.Network([cortex, thalamus])
-net.connect(source=(cortex, "e"), target=(thalamus, "Cr"), weights=np.full((m, n), 0.1),
-            bridge="linear")
-net.connect(source=(thalamus, "r"), target=(cortex, "e"), weights=np.full((n, m), 1.0),
-            bridge="linear")
+net.connect(source=(cortex, "e"), target=(thalamus, "Cr"), weights=np.full((m, n), 0.1), bridge="linear")
+net.connect(source=(thalamus, "r"), target=(cortex, "e"), weights=np.full((n, m), 1.0), bridge="linear")
 
 res = net.simulate(init={"cortex": "zeros", "thalamus": "zeros"}, T=1000.0)   # ms
 res["cortex"][0].data.shape                    # (1000, 8, 1): time, nodes, channels
