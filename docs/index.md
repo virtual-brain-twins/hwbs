@@ -20,11 +20,12 @@ features are:
 ## Install
 
 ```bash
-pip install git+https://gitlab.ebrains.eu/viktorsip/hwbs.git            # CPU
-pip install "hwbs[cuda] @ git+https://gitlab.ebrains.eu/viktorsip/hwbs.git"  # NVIDIA GPU
+pip install "hwbs @ git+https://gitlab.ebrains.eu/viktorsip/hwbs.git"          # CPU
+pip install "hwbs[cuda] @ git+https://gitlab.ebrains.eu/viktorsip/hwbs.git"    # NVIDIA GPU
 ```
 
-hwbs needs Python 3.12 or later.
+In a [uv](https://docs.astral.sh/uv/) project, `uv add` takes the same arguments. hwbs needs
+Python 3.12 or later.
 
 ## Example
 
