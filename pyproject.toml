@@ -59,8 +59,9 @@ markers = [
 [tool.ruff]
 line-length = 100
 src = ["src", "tests"]
-# The notebooks in docs/ are written to be read, not to the library's lint rules.
-extend-exclude = ["docs"]
+# The notebooks and pages in docs/, and the README's example, are written to be read, not to the
+# library's lint rules.
+extend-exclude = ["docs", "README.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "NPY", "RUF", "ANN"]
