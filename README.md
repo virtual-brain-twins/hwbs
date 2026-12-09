@@ -80,8 +80,8 @@ the strict documentation build.
 
 ## License
 
-_To be added._
+Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 ## Acknowledgements
 
-_To be added._
+This project/research has received funding from the European Union’s Horizon Europe Programme under the Specific Grant Agreement No. 101137289 (Virtual Brain Twin Project).

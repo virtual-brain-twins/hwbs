@@ -66,3 +66,12 @@ res["cortex"][0].data.shape                    # (1000, 8, 1): time, nodes, chan
   simulation to sweeps and gradients.
 - [Reference](reference/api/network.md): every public class and argument.
 - [Validation](validation/index.md): TVB demos rebuilt in hwbs, and compared.
+
+
+## License
+
+Licensed under the Apache License, Version 2.0. See LICENSE for details.
+
+## Acknowledgements
+
+This project/research has received funding from the European Union’s Horizon Europe Programme under the Specific Grant Agreement No. 101137289 (Virtual Brain Twin Project).
