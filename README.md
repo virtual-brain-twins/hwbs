@@ -19,8 +19,8 @@ features are:
 ## Install
 
 ```bash
-pip install "hwbs @ git+https://gitlab.ebrains.eu/viktorsip/hwbs.git"          # CPU
-pip install "hwbs[cuda] @ git+https://gitlab.ebrains.eu/viktorsip/hwbs.git"    # NVIDIA GPU
+pip install "hwbs @ git+https://github.com/virtual-brain-twins/hwbs.git"          # CPU
+pip install "hwbs[cuda] @ git+https://github.com/virtual-brain-twins/hwbs.git"    # NVIDIA GPU
 ```
 
 In a [uv](https://docs.astral.sh/uv/) project, `uv add` takes the same arguments. hwbs needs
@@ -60,22 +60,19 @@ res["cortex"][0].data.shape                    # (1000, 8, 1): time, nodes, chan
 
 ## Documentation
 
-- [Concepts](docs/concepts.md): the few ideas the API is built on.
-- [Theory](docs/theory.md): the mathematical model being simulated.
-- [Tutorials](docs/tutorials/index.md): six short notebooks, from a first simulation to
+The documentation is at [virtual-brain-twins.github.io/hwbs](https://virtual-brain-twins.github.io/hwbs/):
+
+- [Concepts](https://virtual-brain-twins.github.io/hwbs/concepts.html): the few ideas the API is built on.
+- [Theory](https://virtual-brain-twins.github.io/hwbs/theory.html): the mathematical model being simulated.
+- [Tutorials](https://virtual-brain-twins.github.io/hwbs/tutorials/index.html): six short notebooks, from a first simulation to
   sweeps and gradients.
-- [Validation](docs/validation/index.md): TVB demos rebuilt in hwbs, and compared.
+- [Reference](https://virtual-brain-twins.github.io/hwbs/reference/api/network.html): every public class and argument.
+- [Validation](https://virtual-brain-twins.github.io/hwbs/validation/index.html): TVB demos rebuilt in hwbs, and compared.
 - [Changelog](CHANGELOG.md).
-
-The API reference is built with the documentation site:
-
-```bash
-uv run --group docs mkdocs serve
-```
 
 ## Development
 
-See the [developer guide](docs/developer.md) for the architecture, the package layout and the
+See the [developer guide](https://virtual-brain-twins.github.io/hwbs/developer.html) for the architecture, the package layout and the
 tests. `scripts/check.sh` runs every check: ruff, pyright, pytest at float64 and float32, and
 the strict documentation build.
 

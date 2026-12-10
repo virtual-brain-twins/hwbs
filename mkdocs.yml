@@ -1,7 +1,8 @@
 site_name: hwbs
 site_description: Whole-brain network simulations with heterogeneous models, in JAX.
-repo_url: https://gitlab.ebrains.eu/viktorsip/hwbs
-repo_name: viktorsip/hwbs
+site_url: https://virtual-brain-twins.github.io/hwbs/
+repo_url: https://github.com/virtual-brain-twins/hwbs
+repo_name: virtual-brain-twins/hwbs
 edit_uri: ""
 # Links name the page file (concepts.html), so the built site also browses from disk.
 use_directory_urls: false

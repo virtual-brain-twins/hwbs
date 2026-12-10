@@ -109,8 +109,8 @@ layout in `connectivity/sparse.py` and the noise blocks in `runtime/loop.py`.
 
 ## Tests
 
-`scripts/check.sh` runs everything. Once CI exists, it should call this script rather than
-restate it.
+`scripts/check.sh` runs everything, and CI calls it rather than restating it (see
+[Continuous integration](#continuous-integration)).
 
 Write two kinds of assertion, and keep them apart:
 
@@ -151,9 +151,26 @@ The [theory](theory.md) and the [trained-model format](reference/trained-model-f
 are normative. A change to either, or to the public API, is a design decision. Propose it in an
 issue first.
 
+## Continuous integration
+
+`.github/workflows/ci.yml` runs `scripts/check.sh` on every pull request and on every push to
+`main`; it can also be started by hand on any branch, from the repository's Actions tab. It runs
+with `UV_LOCKED=1`, so a `uv.lock` out of step with `pyproject.toml` fails the run instead of
+being re-resolved.
+
+The documentation site is published from `main`, unversioned: it always shows `main`. The site
+that `check.sh` builds is the one deployed to GitHub Pages, in a second job that runs only when
+every check has passed.
+
 ## Releasing
 
-1. Update `CHANGELOG.md` and the version in `pyproject.toml`.
+Versions are `MAJOR.MINOR.PATCH`, set in `pyproject.toml` only; `hwbs.__version__` reads it
+from the installed package. Before 1.0, a minor release may break the API, and the changelog
+says so; a patch release only fixes.
+
+1. Update `CHANGELOG.md`, and the version with `uv version --bump minor` (or `patch`).
 2. Run `scripts/check.sh`, and `JAX_PLATFORMS=cpu uv run pytest` to check that the base
    dependencies suffice without CUDA.
-3. Tag `vX.Y.Z`.
+3. Merge to `main`, and wait for CI to pass.
+4. Tag `vX.Y.Z` on that commit, and push the tag.
+5. Create a GitHub release from the `CHANGELOG.md` entry.

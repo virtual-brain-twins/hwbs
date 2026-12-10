@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 #
-# Local stand-in for CI, until GitLab runners exist.
-#
-# When runners do arrive, .gitlab-ci.yml should *call* this script rather than restate it,
-# so that local and CI checks cannot drift apart.
+# Every check, run locally and by CI (.github/workflows/ci.yml), which calls this script rather
+# than restating it, so that local and CI checks cannot drift apart.
 #
 # pytest runs twice: at x64, and as the float32 smoke job -- float32 is what stock JAX gives
 # users, and the suite would otherwise only ever run at a precision no default user has.

@@ -20,8 +20,8 @@ features are:
 ## Install
 
 ```bash
-pip install "hwbs @ git+https://gitlab.ebrains.eu/viktorsip/hwbs.git"          # CPU
-pip install "hwbs[cuda] @ git+https://gitlab.ebrains.eu/viktorsip/hwbs.git"    # NVIDIA GPU
+pip install "hwbs @ git+https://github.com/virtual-brain-twins/hwbs.git"          # CPU
+pip install "hwbs[cuda] @ git+https://github.com/virtual-brain-twins/hwbs.git"    # NVIDIA GPU
 ```
 
 In a [uv](https://docs.astral.sh/uv/) project, `uv add` takes the same arguments. hwbs needs
