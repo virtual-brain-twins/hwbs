@@ -166,3 +166,11 @@ class TestNetwork:
         )
         with pytest.raises(ConfigurationError, match=r"'bad': Broken.dfun returns shape \(1,\)"):
             net.configure()
+
+
+def test_version_is_the_one_in_pyproject():
+    import tomllib
+    from pathlib import Path
+
+    pyproject = Path(__file__).parent.parent / "pyproject.toml"
+    assert hwbs.__version__ == tomllib.loads(pyproject.read_text())["project"]["version"]
