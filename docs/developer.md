@@ -125,8 +125,11 @@ matrix exponential, OU statistics, and a reference DDE. Run the convergence test
 because at float32 they measure the rounding floor rather than the method. The float32 pass of
 `check.sh` deselects tests marked `x64`.
 
-The trained-model tests reproduce reference rollouts of files exported by ndsr
-(`tests/data/trained/`, written by `scripts/export_test_models.py` in ndsr's environment).
+The trained-model tests reproduce the float64 reference rollouts of files written by a producer
+of the format (`tests/data/trained/`): one file per cell and observation function, with random
+weights. The files are committed, so the tests need nothing else. They were exported by ndsr, a
+training package not yet public, and `scripts/export_test_models.py` regenerates them in its
+environment.
 
 ## Documentation
 

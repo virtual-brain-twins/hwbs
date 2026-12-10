@@ -1,4 +1,4 @@
-"""Trained models (trained-model-format.md): files ndsr exported, reproduced against their
+"""Trained models (trained-model-format.md): files a producer exported, reproduced against their
 reference rollouts; the interface read from the metadata; validation (§6); and the models in a
 network, the RSSM's normals drawn by the loop.
 
@@ -68,7 +68,7 @@ def rollout(model, x0, theta, inputs, epsilon=None):
 @pytest.mark.x64
 @pytest.mark.parametrize("name", FIXTURES)
 def test_reproduces_the_reference(name):
-    """hwbs evaluates the F and g ndsr exported, to round-off: the reference is float64."""
+    """hwbs evaluates the F and g the producer exported, to round-off: the reference is float64."""
     model = load(DATA / f"{name}.npz")
     ref = model.reference
     x, y = rollout(

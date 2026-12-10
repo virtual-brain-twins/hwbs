@@ -9,6 +9,9 @@ hwbs root:
 
 The weights are drawn large enough that a wrong reading of the format shows in the rollout, and
 the files are small enough to commit.
+
+ndsr, a package for training such models, is not yet public. The fixtures are committed, so the
+tests do not need it; only regenerating them does, after a change to the format.
 """
 
 from pathlib import Path
