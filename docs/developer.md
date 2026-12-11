@@ -116,7 +116,11 @@ Write two kinds of assertion, and keep them apart:
 
 - **Bitwise equalities pin correctness.** Examples: permuting subnetworks changes nothing;
   chained runs equal one long run, noise included; delays given through `parameters=` equal
-  delays declared in the spec; a sparse connection at full density equals the dense path.
+  delays declared in the spec. Bitwise holds only where both sides run the same compiled code.
+  Where they don't, compare to round-off with the `rtol` fixture: XLA on CPU fuses a multiply
+  and an add into one FMA in one program and not in another. Examples: a sparse connection at
+  full density against the dense path, noise drawn in blocks of different sizes, a `vmap`
+  against a loop.
 - **Accuracy measurements must not be exact.** Examples: convergence orders, the order lost to
   frozen inputs, noise statistics, dense against sparse on a genuinely sparse pattern.
 
@@ -159,7 +163,8 @@ issue first.
 `.github/workflows/ci.yml` runs `scripts/check.sh` on every pull request and on every push to
 `main`; it can also be started by hand on any branch, from the repository's Actions tab. It runs
 with `UV_LOCKED=1`, so a `uv.lock` out of step with `pyproject.toml` fails the run instead of
-being re-resolved.
+being re-resolved. It runs on CPU and without the `cuda` extra, so it also checks that the base
+dependencies suffice.
 
 The documentation site is published from `main`, unversioned: it always shows `main`. The site
 that `check.sh` builds is the one deployed to GitHub Pages, in a second job that runs only when
@@ -172,8 +177,7 @@ from the installed package. Before 1.0, a minor release may break the API, and t
 says so; a patch release only fixes.
 
 1. Update `CHANGELOG.md`, and the version with `uv version --bump minor` (or `patch`).
-2. Run `scripts/check.sh`, and `JAX_PLATFORMS=cpu uv run pytest` to check that the base
-   dependencies suffice without CUDA.
+2. Run `scripts/check.sh`.
 3. Merge to `main`, and wait for CI to pass.
 4. Tag `vX.Y.Z` on that commit, and push the tag.
 5. Create a GitHub release from the `CHANGELOG.md` entry.

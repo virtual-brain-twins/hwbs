@@ -1,5 +1,5 @@
-"""Sparse connectivity: one algorithm with the dense path, not two -- bitwise at
-full density, per edge in the prologue's offsets, and indifferent to how the triples were given;
+"""Sparse connectivity: one algorithm with the dense path, not two -- to round-off at full
+density, bitwise per edge in the prologue's offsets, and indifferent to how the triples were given;
 round-off against dense on a genuinely sparse pattern and against a wider layout; a horizon and
 a causality check that look only at the support; and patterns and values swapped through
 `simulate(parameters=...)` without recompiling."""
@@ -100,23 +100,26 @@ def dense_of(p):
 
 
 class TestOneAlgorithm:
-    """Bitwise: dense is the sparse layout at K = n_src with the columns the identity."""
+    """Dense is the sparse layout at K = n_src with the columns the identity."""
 
     @pytest.mark.parametrize("bridge", ["floor", "linear", "mean", "nearest"])
-    def test_full_density_equals_dense(self, bridge):
+    def test_full_density_equals_dense(self, bridge, rtol):
+        """To round-off: the two layouts are compiled to different code, and XLA on CPU may fuse
+        a multiply and an add into one FMA in one and not in the other."""
         dense = network(WEIGHTS, bridge=bridge, intra=INTRA)[0].simulate(init=INIT, T=T)
         full = network(
             scipy.sparse.csr_array(WEIGHTS), bridge=bridge, intra=scipy.sparse.csr_array(INTRA)
         )[0].simulate(init=INIT, T=T)
         assert np.abs(outputs(dense)["tgt"]).max() > 0.1
-        assert_same(outputs(dense), outputs(full))
+        for name, data in outputs(dense).items():
+            np.testing.assert_allclose(data, outputs(full)[name], rtol=10 * rtol)
         for name in ("src", "tgt"):
             for a, b in zip(
                 jax.tree.leaves(dense.final_state.subnets[name]),
                 jax.tree.leaves(full.final_state.subnets[name]),
                 strict=True,
             ):
-                np.testing.assert_array_equal(a, b)
+                np.testing.assert_allclose(a, b, rtol=10 * rtol)
 
     @pytest.mark.parametrize("bridge", ["floor", "linear", "mean", "nearest"])
     @pytest.mark.parametrize(("dt_src", "dt_tgt"), [(0.1, 0.3), (0.3, 0.1)])

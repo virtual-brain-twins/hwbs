@@ -125,7 +125,8 @@ class TestStatistics:
 
 
 class TestStream:
-    """Bitwise: the noise is a function of the root key and the step count, nothing else."""
+    """Bitwise: the noise is a function of the root key and the step count, nothing else.
+    The block size changes the compiled code, so that comparison holds to round-off."""
 
     def test_chained_runs_equal_one_long_run(self):
         net = noisy_delayed_wc_network()
@@ -140,18 +141,25 @@ class TestStream:
         np.testing.assert_array_equal(jax.random.key_data(keys[0]), jax.random.key_data(keys[1]))
 
     @pytest.mark.parametrize("block", [1, 7, 300])
-    def test_the_noise_block_changes_nothing(self, block):
+    def test_the_noise_block_changes_nothing(self, block, rtol):
         """The block size sets speed alone. 300 supersteps run as 4 blocks of the configured 64
         and a remainder of 44; against one superstep at a time, 7 (a remainder of 6) and the
-        whole run as one block, the result is the same, bitwise, final state included."""
+        whole run as one block, the result is the same, final state included.
+
+        The noise is the same draws; the result is equal to round-off, not bitwise, because
+        each block size is compiled to different code, and XLA on CPU may fuse a multiply and an
+        add into one FMA in one and not in the other. A wrong draw would be off by the noise.
+        """
         net = noisy_delayed_wc_network()
         init = {"wc": {"e": [0.1, 0.2, 0.0], "i": 0.05}}
         assert net._configure_structure()[1].noise_block == 64
         configured = net.simulate(init=init, T=30.0, key=2)
         final, outputs = record_with_block(net, init, 30.0, block, key=2)
         for a, b in zip(_data(configured, "wc"), outputs["wc"], strict=True):
-            np.testing.assert_array_equal(a, b)
-        np.testing.assert_array_equal(configured.final_state.subnets["wc"].x, final.subnets["wc"].x)
+            np.testing.assert_allclose(a, b, rtol=10 * rtol)
+        np.testing.assert_allclose(
+            configured.final_state.subnets["wc"].x, final.subnets["wc"].x, rtol=10 * rtol
+        )
 
     def test_a_shorter_run_is_a_prefix_of_a_longer_one(self):
         net = noisy_delayed_wc_network()

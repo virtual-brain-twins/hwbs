@@ -75,8 +75,12 @@ class TestHaemodynamics:
         assert bold[peak:].min() < -0.05 * bold[peak]  # undershoot
         assert abs(bold[-1]) < 0.01 * bold[peak]
 
-    def test_channels_are_separate(self):
-        """Each channel drives haemodynamics of its own; reducing first drives one."""
+    def test_channels_are_separate(self, rtol):
+        """Each channel drives haemodynamics of its own; reducing first drives one.
+
+        To round-off: two channels and one are compiled to different code, and XLA on CPU may
+        fuse a multiply and an add into one FMA in one and not in the other.
+        """
         subnet = hwbs.Subnetwork(
             Linear([[-0.01, 0.0], [0.0, -0.02]], state_vars=["a", "b"]),
             name="m",
@@ -95,8 +99,8 @@ class TestHaemodynamics:
         res = hwbs.Network([subnet]).simulate(init={"m": [[1.0, 0.5], [0.0, 2.0]]}, T=5000.0)
         both, a, b, mean, last = (np.asarray(s.data) for s in res["m"])
         assert both.shape == (50, 2, 2)
-        np.testing.assert_array_equal(both[..., :1], a)
-        np.testing.assert_array_equal(both[..., 1:], b)
+        np.testing.assert_allclose(both[..., :1], a, rtol=10 * rtol)
+        np.testing.assert_allclose(both[..., 1:], b, rtol=10 * rtol)
         assert mean.shape == (50, 2, 1)
         assert not np.allclose(mean[..., 0], 0.5 * (a + b)[..., 0], rtol=1e-3)  # nonlinear
         assert last.shape == (50, 2, 2)

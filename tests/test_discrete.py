@@ -304,16 +304,20 @@ class TestContracts:
         _assert_equal(_all(whole), chained)
 
     @pytest.mark.parametrize("block", [1, 5])
-    def test_the_noise_block_changes_nothing(self, block):
+    def test_the_noise_block_changes_nothing(self, block, rtol):
         """All three noise sources, two rates: 12 supersteps of 1 ms in one block, as configured,
-        or one at a time, or in blocks of 5 with a remainder of 2, bitwise alike."""
+        or one at a time, or in blocks of 5 with a remainder of 2, alike to round-off: each block
+        size is compiled to different code (test_noise.py, TestStream)."""
         from test_noise import record_with_block
 
         net = mixed_network()
         assert net._configure_structure()[1].noise_block > 12
         configured = net.simulate(init=MIXED_INIT, T=12.0, key=3)
         _, outputs = record_with_block(net, MIXED_INIT, 12.0, block, key=3)
-        _assert_equal(_all(configured), {name: list(outputs[name]) for name in ("rnn", "wc")})
+        blocked = {name: list(outputs[name]) for name in ("rnn", "wc")}
+        for name, series in _all(configured).items():
+            for a, b in zip(series, blocked[name], strict=True):
+                np.testing.assert_allclose(a, b, rtol=10 * rtol)
 
     def test_warmup(self):
         net = mixed_network()
